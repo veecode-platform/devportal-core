@@ -21,9 +21,19 @@ const PG = {
 
 const FAKE_SKOPEO = String.raw`#!/bin/sh
 echo "$*" >> "$FAKE_SKOPEO_LOG"
-digest=$(awk -v ref="$2" '$1 == ref { print $2 }' "$FAKE_SKOPEO_DIGESTS")
+for ref; do :; done
+case " $* " in
+  *" --no-tags "*) ;;
+  *)
+    # What the real one does when registries.conf mirrors the reference's host:
+    # the manifest comes from the mirror and the tag list from the host itself.
+    echo "Error determining repository tags: connection refused: $ref" >&2
+    exit 1
+    ;;
+esac
+digest=$(awk -v ref="$ref" '$1 == ref { print $2 }' "$FAKE_SKOPEO_DIGESTS")
 if [ -z "$digest" ]; then
-  echo "manifest unknown: $2" >&2
+  echo "manifest unknown: $ref" >&2
   exit 1
 fi
 printf '{"Digest":"%s"}\n' "$digest"
@@ -460,10 +470,10 @@ describe('regenerate-extensions-install.js', () => {
     const first = await execute();
     assertWritten(first);
     assert.deepEqual([...first.skopeoCalls].sort(), [
-      `inspect docker://registry.test/veecode/digested@${digest(7)}`,
-      `inspect docker://registry.test/veecode/gone@${digest(9)}`,
-      `inspect docker://registry.test/veecode/selected@${digest(4)}`,
-      `inspect ${image('tagged')}`,
+      `inspect --no-tags docker://registry.test/veecode/digested@${digest(7)}`,
+      `inspect --no-tags docker://registry.test/veecode/gone@${digest(9)}`,
+      `inspect --no-tags docker://registry.test/veecode/selected@${digest(4)}`,
+      `inspect --no-tags ${image('tagged')}`,
     ]);
     assert.deepEqual(first.storedDigests, {
       [bare]: digest(7),
@@ -492,7 +502,7 @@ describe('regenerate-extensions-install.js', () => {
     const second = await execute();
     assertWritten(second);
     assert.deepEqual(second.skopeoCalls, [
-      `inspect docker://registry.test/veecode/gone@${digest(9)}`,
+      `inspect --no-tags docker://registry.test/veecode/gone@${digest(9)}`,
     ]);
     assert.equal(second.yaml, first.yaml);
   });
@@ -517,8 +527,8 @@ describe('regenerate-extensions-install.js', () => {
 
     assertWritten(run);
     assert.deepEqual(run.skopeoCalls, [
-      'inspect docker://registry.test/veecode/kept:1.0.0',
-      'inspect docker://registry.test/veecode/lost:1.0.0',
+      'inspect --no-tags docker://registry.test/veecode/kept:1.0.0',
+      'inspect --no-tags docker://registry.test/veecode/lost:1.0.0',
     ]);
     assert.deepEqual(YAML.parse(run.yaml), {
       plugins: [
@@ -597,7 +607,7 @@ describe('regenerate-extensions-install.js', () => {
     });
 
     assertWritten(run);
-    assert.deepEqual(run.skopeoCalls, [`inspect ${image('faced')}`]);
+    assert.deepEqual(run.skopeoCalls, [`inspect --no-tags ${image('faced')}`]);
     assert.deepEqual(YAML.parse(run.yaml), {
       plugins: [
         {
@@ -644,7 +654,7 @@ describe('regenerate-extensions-install.js', () => {
     });
 
     assertWritten(run);
-    assert.deepEqual(run.skopeoCalls, [`inspect ${image('faced')}`]);
+    assert.deepEqual(run.skopeoCalls, [`inspect --no-tags ${image('faced')}`]);
     assert.deepEqual(YAML.parse(run.yaml), {
       plugins: [{ package: `oci://registry.test/veecode/faced@${digest(4)}`, disabled: false }],
     });
@@ -694,7 +704,7 @@ describe('regenerate-extensions-install.js', () => {
         },
       ],
     });
-    assert.deepEqual(run.skopeoCalls, [`inspect ${image('marketplace-only')}`]);
+    assert.deepEqual(run.skopeoCalls, [`inspect --no-tags ${image('marketplace-only')}`]);
     assertSummary(run, 1, { pinned: 1, nonOci: 0, skipped: 0, disabled: 0 });
   });
 
@@ -722,9 +732,9 @@ describe('regenerate-extensions-install.js', () => {
 
     assertWritten(run);
     assert.deepEqual([...run.skopeoCalls].sort(), [
-      `inspect ${image('other')}`,
-      `inspect ${image('reinstalled')}`,
-      `inspect docker://registry.test/veecode/updated@${digest(2)}`,
+      `inspect --no-tags ${image('other')}`,
+      `inspect --no-tags ${image('reinstalled')}`,
+      `inspect --no-tags docker://registry.test/veecode/updated@${digest(2)}`,
     ]);
     assert.deepEqual(YAML.parse(run.yaml), {
       plugins: [
@@ -765,8 +775,8 @@ describe('regenerate-extensions-install.js', () => {
 
     assertWritten(run);
     assert.deepEqual([...run.skopeoCalls].sort(), [
-      'inspect docker://registry.test/veecode/restored:2.0.0',
-      `inspect ${image('retained')}`,
+      'inspect --no-tags docker://registry.test/veecode/restored:2.0.0',
+      `inspect --no-tags ${image('retained')}`,
     ]);
     assert.deepEqual(YAML.parse(run.yaml), {
       plugins: [
@@ -813,7 +823,7 @@ describe('regenerate-extensions-install.js', () => {
 
     assertWritten(run);
     assert.deepEqual(run.skopeoCalls, [
-      'inspect docker://registry.test/veecode/tied:2.0.0',
+      'inspect --no-tags docker://registry.test/veecode/tied:2.0.0',
     ]);
     assert.deepEqual(YAML.parse(run.yaml), {
       plugins: [{ package: pinned('tied', digest(1)), disabled: false }],
@@ -1219,7 +1229,7 @@ describe('regenerate-extensions-install.js', () => {
 
     assertWritten(run);
     assert.deepEqual(run.skopeoCalls, [
-      'inspect docker://registry.test:5000/veecode/untagged:1.0.0',
+      'inspect --no-tags docker://registry.test:5000/veecode/untagged:1.0.0',
     ]);
     assert.deepEqual(YAML.parse(run.yaml), {
       plugins: [

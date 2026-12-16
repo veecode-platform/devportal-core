@@ -259,6 +259,12 @@ function refWithDigest(ref, digest) {
 // in the image (/usr/bin/skopeo). Returns `sha256:...` (canonical OCI form, with
 // the prefix) or null when the reference cannot be resolved.
 //
+// `--no-tags` because plain `skopeo inspect` also lists every tag of the repository,
+// and it asks the reference's own host for that list even when registries.conf sends
+// the manifest to a mirror. With a mirrored registry that second call is refused and
+// a selection that is already pinned by digest would be skipped. The tag list is
+// never used here; the manifest read still proves that the image exists.
+//
 // Bounded on purpose: an unreachable registry must not hang the boot, the same
 // reasoning behind the pg timeouts above.
 function resolveDigest(ref) {
@@ -266,7 +272,7 @@ function resolveDigest(ref) {
   if (!parts) return null;
   const imageUrl = parts.image.replace(/^oci:\/\//, 'docker://');
   try {
-    const out = execFileSync('skopeo', ['inspect', imageUrl], {
+    const out = execFileSync('skopeo', ['inspect', '--no-tags', imageUrl], {
       encoding: 'utf8',
       timeout: SKOPEO_TIMEOUT_MS,
       stdio: ['ignore', 'pipe', 'pipe'],
