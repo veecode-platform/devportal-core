@@ -38,10 +38,8 @@ driving it with `supertest`, without booting a backend.
 Utilities: `mockServices`, `createMockDirectory` from `@backstage/backend-test-utils`;
 `express`; `supertest`.
 
-Worked example:
-[`plugins/scalprum-backend/src/service/router.test.ts`](../plugins/scalprum-backend/src/service/router.test.ts)
-— table-driven cases over `createRouter`, with a mock directory standing in for
-plugin content on disk.
+For a router, add table-driven cases over the router factory, with a mock directory
+standing in for plugin content on disk.
 
 ## Layer 2 — backend integration
 
@@ -55,13 +53,14 @@ Utilities: `startTestBackend`, `mockServices`, `createMockDirectory` from
 
 ```ts
 const { server } = await startTestBackend({
-  features: [myPlugin, stubbedServiceFactory, mockServices.rootConfig.factory()],
+  features: [
+    myPlugin,
+    stubbedServiceFactory,
+    mockServices.rootConfig.factory(),
+  ],
 });
-const response = await request(server).get('/api/my-plugin/things');
+const response = await request(server).get("/api/my-plugin/things");
 ```
-
-Worked example:
-[`plugins/scalprum-backend/src/service/router.integration.test.ts`](../plugins/scalprum-backend/src/service/router.integration.test.ts)
 
 **Assert the HTTP contract** — status codes, response shape, what an unauthenticated
 caller receives. **Do not assert the wiring itself**; that the plugin booted at all is
@@ -86,12 +85,12 @@ renderInTestApp(
 );
 ```
 
-Worked examples in `packages/app/src`:
-[`components/learningPaths/LearningPathsPage.test.tsx`](../packages/app/src/components/learningPaths/LearningPathsPage.test.tsx)
-(page with a mocked API),
-[`components/UserSettings/InfoCard.test.tsx`](../packages/app/src/components/UserSettings/InfoCard.test.tsx)
-and
-[`components/Root/CustomSidebarItem.test.tsx`](../packages/app/src/components/Root/CustomSidebarItem.test.tsx).
+Worked example in `packages/app/src`:
+[`modules/user-settings/InfoCard.test.tsx`](../packages/app/src/modules/user-settings/InfoCard.test.tsx).
+The Learning Paths component tests now live in the
+[`app-defaults` plugin](https://github.com/redhat-developer/rhdh-plugins/tree/main/workspaces/app-defaults/plugins/app-defaults/src/learning-paths),
+which provides the NFS page. Test its loading in this app with the cluster-free
+`learning-path-page` Playwright spec.
 
 Prefer L3 over L4a whenever no dynamic-plugin loading is involved.
 

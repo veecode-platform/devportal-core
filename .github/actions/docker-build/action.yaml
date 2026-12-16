@@ -40,6 +40,13 @@ inputs:
     description: Skip uploading the built image as a GitHub artifact
     required: false
     default: 'false'
+  prefetchedCacheDir:
+    description: >
+      If set, skip hermeto entirely and reuse this cache (must already include
+      output/ plus cachi2.env from fetch-deps + generate-env + inject-files on
+      amd64). Used by multi-arch builds so arm runners never pull hermeto:latest.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -70,99 +77,81 @@ runs:
       shell: bash
       env:
         COMPONENT_DIR: ${{ inputs.componentDirectory }}
+        PREFETCHED_CACHE_DIR: ${{ inputs.prefetchedCacheDir }}
       run: |
-        # VeeCode: hermeto 0.63.0 (2026-10-13) ships no arm64 image, so the arm64 build cannot pull
-        # :latest. Pinned to 0.62.0, the last multi-arch release, until a release ships arm64 again.
-        echo "HERMETO_IMAGE=quay.io/konflux-ci/hermeto@sha256:79e498bf5a4f7f5bdb2ba9ee790d4a9a002f5ad3c95de0068d18df7a55f6c14c" >> $GITHUB_ENV
-        echo "LOCAL_CACHE_DIR=./hermeto-cache/$(basename "$COMPONENT_DIR")" >> $GITHUB_ENV
+        echo "HERMETO_IMAGE=quay.io/konflux-ci/hermeto:latest" >> $GITHUB_ENV
+        if [ -n "$PREFETCHED_CACHE_DIR" ]; then
+          echo "LOCAL_CACHE_DIR=$PREFETCHED_CACHE_DIR" >> $GITHUB_ENV
+        else
+          echo "LOCAL_CACHE_DIR=./hermeto-cache/$(basename "$COMPONENT_DIR")" >> $GITHUB_ENV
+        fi
         echo "COMPONENT_ABS_DIR=${GITHUB_WORKSPACE}/${COMPONENT_DIR}" >> $GITHUB_ENV
 
-    # VeeCode: the prefetched dependencies are cached by the lockfiles that define them and the
-    # hermeto image that fetched them, so a build whose inputs did not change skips the fetch
-    # (about 6 minutes per architecture). A miss fetches exactly as before.
-    - name: Key the hermeto dependency cache
-      id: hermeto-key
+    - name: Cache dependencies with hermeto
       shell: bash
-      run: |
+      env:
+        PREFETCHED_CACHE_DIR: ${{ inputs.prefetchedCacheDir }}
+      run: |        
         set -euo pipefail
-        podman pull -q "$HERMETO_IMAGE" > /dev/null
-        echo "hermeto=$(podman image inspect --format '{{.Digest}}' "$HERMETO_IMAGE" | tr ':' '-')" >> "$GITHUB_OUTPUT"
-        # actions/cache rejects a path with a '.' segment, which LOCAL_CACHE_DIR has for '.'
-        echo "path=$(realpath -m "$LOCAL_CACHE_DIR/output")" >> "$GITHUB_OUTPUT"
 
-    - name: Restore the hermeto dependency cache
-      id: hermeto-cache
-      uses: actions/cache/restore@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
-      with:
-        path: ${{ steps.hermeto-key.outputs.path }}
-        key: hermeto-${{ runner.arch }}-${{ steps.hermeto-key.outputs.hermeto }}-${{ hashFiles('yarn.lock', 'dynamic-plugins/yarn.lock', 'rpms.in.yaml', 'rpms.lock.yaml', 'python/requirements*.txt', 'python/requirements*.in', 'python/hermeto_*.json') }}
+        mkdir -p "${LOCAL_CACHE_DIR}"
+        # Absolute bind mount — a relative path is treated as a podman named volume.
+        CACHE_ABS="$(cd "${LOCAL_CACHE_DIR}" && pwd)"
 
-    - name: Fetch dependencies with hermeto
-      id: hermeto-fetch
-      if: steps.hermeto-cache.outputs.cache-hit != 'true'
-      shell: bash
-      run: |
-        set -ex
+        if [ -n "$PREFETCHED_CACHE_DIR" ]; then
+          # Multi-arch path: hermeto already ran on amd64 (fetch + generate-env + inject).
+          echo "::group::Using prefetched hermeto cache"
+          if [ ! -d "${LOCAL_CACHE_DIR}/output" ]; then
+            echo "::error::prefetchedCacheDir '$LOCAL_CACHE_DIR' has no output/"
+            exit 1
+          fi
+          if [ ! -f "${LOCAL_CACHE_DIR}/cachi2.env" ]; then
+            echo "::error::prefetchedCacheDir '$LOCAL_CACHE_DIR' has no cachi2.env (prefetch must run generate-env)"
+            exit 1
+          fi
+          ls -la "$LOCAL_CACHE_DIR"
+          echo "::endgroup::"
+          echo LOCAL_CACHE_DIR_REALPATH="$CACHE_ABS" >> $GITHUB_ENV
+          exit 0
+        fi
 
-        echo "::group::Creating local cache directory"
-        mkdir -p ${{ env.LOCAL_CACHE_DIR }} || echo "Failed to create local cache directory"
-        echo "::endgroup::"
+        if [ "$(uname -m)" = "aarch64" ] || [ "$(uname -m)" = "arm64" ]; then
+          echo "::error::hermeto cannot run on arm (image is amd64-only; yarn under qemu SIGSEGVs). Prefetch on amd64 and pass prefetchedCacheDir."
+          exit 1
+        fi
+
+        # hermeto:latest is linux/amd64-only; pin platform (no-op on amd64 hosts).
+        HERMETO_PODMAN=(podman run --rm --platform linux/amd64 \
+          -v "$PWD:/source:z" -v "$CACHE_ABS:/cachi2:z" -w /source "$HERMETO_IMAGE")
 
         echo "::group::Fetching dependencies with hermeto"
-        # Build hermeto cache for rpm, yarn, and pip
-        if podman run --rm -v "$PWD:/source:z" -v "$LOCAL_CACHE_DIR:/cachi2:z" -w /source "$HERMETO_IMAGE" \
+        "${HERMETO_PODMAN[@]}" \
           --log-level DEBUG \
           fetch-deps --dev-package-managers \
           --source . \
           --output /cachi2/output \
-          '[{"type": "rpm", "path": "."}, {"type": "yarn","path": "."}, {"type": "pip","path": "./python", "allow_binary": "false"}]'; then
-          echo "fetched=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "Fetch-deps failed"
-        fi
+          '[{"type": "rpm", "path": "."}, {"type": "yarn","path": "."}, {"type": "pip","path": "./python", "allow_binary": "false"}]'
         echo "::endgroup::"
 
-    - name: Save the hermeto dependency cache
-      if: steps.hermeto-fetch.outputs.fetched == 'true'
-      uses: actions/cache/save@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
-      with:
-        path: ${{ steps.hermeto-key.outputs.path }}
-        key: ${{ steps.hermeto-cache.outputs.cache-primary-key }}
-
-    - name: Prepare the hermeto environment
-      shell: bash
-      run: |
-        set -ex
-
-        if [ -d ${{ env.LOCAL_CACHE_DIR }}/output ]; then
-          echo "::group::Generating environment file"
-          
-          # Generate environment file
-          podman run --rm -v "$PWD:/source:z" -v "$LOCAL_CACHE_DIR:/cachi2:z" -w /source "$HERMETO_IMAGE" \
-                      --log-level DEBUG \
-                      generate-env --format env \
-                      --output /cachi2/cachi2.env /cachi2/output
-          echo "::endgroup::"
-          
-        else
-          echo "No output directory found, skipping generate-env"
+        if [ ! -d "${LOCAL_CACHE_DIR}/output" ]; then
+          echo "::error::No hermeto output directory at ${LOCAL_CACHE_DIR}/output"
           exit 1
         fi
 
-        if [ -d ${{ env.LOCAL_CACHE_DIR }}/output ]; then
-          echo "::group::Injecting files"
-          
-          podman run --rm -v "$PWD:/source:z" -v "$LOCAL_CACHE_DIR:/cachi2:z" -w /source "$HERMETO_IMAGE" \
-            --log-level DEBUG \
-            inject-files /cachi2/output || echo "Inject-files failed"
-          echo "::endgroup::"
+        echo "::group::Generating environment file"
+        "${HERMETO_PODMAN[@]}" \
+          --log-level DEBUG \
+          generate-env --format env \
+          --output /cachi2/cachi2.env /cachi2/output
+        echo "::endgroup::"
 
-        else
-          echo "No output directory found, skipping inject-files"
-          exit 1
-        fi
+        echo "::group::Injecting files"
+        "${HERMETO_PODMAN[@]}" \
+          --log-level DEBUG \
+          inject-files /cachi2/output
+        echo "::endgroup::"
 
-        echo LOCAL_CACHE_DIR_REALPATH=$(realpath "${{ env.LOCAL_CACHE_DIR }}") >> $GITHUB_ENV
+        echo LOCAL_CACHE_DIR_REALPATH="$CACHE_ABS" >> $GITHUB_ENV
 
     - name: "Fix Cache Ownership for Non-Root Buildah"
       shell: bash
@@ -204,6 +193,43 @@ runs:
         echo "::endgroup::"
         
         echo "transformed_containerfile=$TRANSFORMED_CONTAINERFILE" >> $GITHUB_OUTPUT
+
+    # Pre-pull digest-pinned base images with retries. Hermetic buildah uses
+    # --network=none, so bases must already be local. Quay CDN/S3 EOFs during
+    # the initial pull have caused buildah exit 125 in CI.
+    - name: Pre-pull base images with retries
+      shell: bash
+      env:
+        CONTAINERFILE_PATH: ${{ inputs.containerfilePath }}
+      run: |
+        set -euo pipefail
+        MAX_ATTEMPTS=3
+        mapfile -t BASE_IMAGES < <(
+          # awk takes the first non-flag token after FROM, skipping --platform=...
+          grep -E '^FROM[[:space:]]+[^[:space:]]+' "$CONTAINERFILE_PATH" \
+            | awk '{for(i=2;i<=NF;i++) if($i !~ /^-/){print $i; next}}' \
+            | grep -E '^[^/]+(/[^/]+)+' \
+            | grep -vE '^(skeleton|deps|build|cleanup|runner)$' \
+            | sort -u
+        )
+        if [ "${#BASE_IMAGES[@]}" -eq 0 ]; then
+          echo "No registry base images found to pre-pull"
+          exit 0
+        fi
+        for image in "${BASE_IMAGES[@]}"; do
+          echo "::group::Pre-pull $image"
+          attempt=1
+          until podman pull "$image"; do
+            if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+              echo "::error::Failed to pull $image after $MAX_ATTEMPTS attempts"
+              exit 1
+            fi
+            echo "Pull failed (attempt $attempt/$MAX_ATTEMPTS); retrying in $((attempt * 15))s..."
+            sleep $((attempt * 15))
+            attempt=$((attempt + 1))
+          done
+          echo "::endgroup::"
+        done
 
     - name: "Build Docker Image"
       id: build

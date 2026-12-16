@@ -1,6 +1,6 @@
 {
   "name": "root",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "engines": {
     "node": "24"
@@ -26,6 +26,7 @@
     "repo:fix": "backstage-cli repo fix --publish",
     "versions:metadata": "node ./scripts/update-metadata.mjs",
     "versions:bump": "node ./scripts/update-backstage.mjs",
+    "eol-inventory": "node ./scripts/eol-inventory/index.mjs",
     "rulesync:generate": "rulesync generate",
     "rulesync:check": "rulesync doctor --strict && rulesync generate --check",
     "rulesync:import:cursor": "rulesync import --targets cursor",
@@ -43,12 +44,12 @@
     "@backstage/cli-defaults": "0.1.5",
     "@backstage/frontend-test-utils": "0.6.3",
     "@ianvs/prettier-plugin-sort-imports": "4.7.1",
-    "@jest/environment-jsdom-abstract": "30.4.1",
+    "@jest/environment-jsdom-abstract": "30.5.2",
     "@manypkg/cli": "0.25.1",
     "@types/jest": "30.0.0",
     "glob": "11.1.0",
     "husky": "8.0.3",
-    "jest": "30.4.2",
+    "jest": "30.5.2",
     "jsdom": "27.4.0",
     "lint-staged": "15.5.2",
     "rulesync": "16.34.2",
@@ -85,7 +86,9 @@
     "undici@npm:^7.2.3": "7.29.1",
     "undici@npm:^7.21.0": "7.29.1",
     "undici@npm:^7.24.0": "7.29.1",
-    "undici@npm:^7.24.5": "7.29.1"
+    "undici@npm:^7.24.5": "7.29.1",
+    "@backstage/core-components@npm:^0.18.13": "patch:@backstage/core-components@npm%3A0.18.13#~/.yarn/patches/@backstage-core-components-npm-0.18.13-4947d892c0.patch",
+    "@backstage/core-components@npm:^0.18.14": "patch:@backstage/core-components@npm%3A0.18.13#~/.yarn/patches/@backstage-core-components-npm-0.18.13-4947d892c0.patch"
   },
   "jest": {
     "testTimeout": 20000

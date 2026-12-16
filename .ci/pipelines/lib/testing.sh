@@ -26,6 +26,26 @@ readonly _TESTING_ERR_MISSING_PARAMS="Missing required parameters"
 # Test Execution
 # ==============================================================================
 
+# Install once per E2E workspace and save the log with the project's artifacts.
+testing::install_dependencies() {
+  if [[ "${_TESTING_DEPENDENCIES_INSTALLED_DIR:-}" == "$PWD" ]]; then
+    return 0
+  fi
+
+  local install_log="${ARTIFACT_DIR}/${1}/setup/yarn-install.log"
+  mkdir -p "$(dirname "${install_log}")" || return 1
+  # Avoid Yarn 4.17.1's settled-promise HTTP retry race for this install only.
+  if YARN_HTTP_RETRY=0 yarn install --immutable > "${install_log}" 2>&1; then
+    _TESTING_DEPENDENCIES_INSTALLED_DIR="$PWD"
+    log::success "Yarn install completed successfully. Log: ${install_log}"
+    return 0
+  else
+    local install_status=$?
+    cat "${install_log}"
+    return "${install_status}"
+  fi
+}
+
 # Run Playwright tests against a Backstage deployment
 # Args:
 #   $1 - release_name: The Helm release name
@@ -50,6 +70,11 @@ testing::run_tests() {
     return 1
   fi
 
+  if [[ "${SKIP_TESTS:-false}" == "true" ]]; then
+    log::info "SKIP_TESTS=true, skipping Playwright project '${playwright_project}'"
+    return 0
+  fi
+
   test_run_tracker::register "$artifacts_subdir"
   test_run_tracker::mark_deploy_success
 
@@ -68,14 +93,12 @@ testing::run_tests() {
   local e2e_tests_dir
   e2e_tests_dir=$(pwd)
 
-  yarn install --immutable > /tmp/yarn.install.log.txt 2>&1
-  local install_status=$?
-  if [[ $install_status -ne 0 ]]; then
-    log::error "=== YARN INSTALL FAILED ==="
-    cat /tmp/yarn.install.log.txt
-    exit $install_status
+  if testing::install_dependencies "${artifacts_subdir}"; then
+    :
   else
-    log::success "Yarn install completed successfully."
+    local install_status=$?
+    log::error "=== YARN INSTALL FAILED ==="
+    exit "${install_status}"
   fi
 
   yarn playwright install chromium
@@ -484,35 +507,4 @@ testing::check_helm_upgrade() {
     log::error "RHDH upgrade encountered an issue or timed out."
     return 1
   fi
-}
-
-# Check upgrade and run tests if successful
-# Args:
-#   $1 - deployment_name: The name of the deployment
-#   $2 - release_name: The Helm release name
-#   $3 - namespace: The namespace
-#   $4 - playwright_project: The Playwright project to run
-#   $5 - url: The URL to test against
-#   $6 - timeout: (optional) Timeout in seconds (default: 600)
-testing::check_upgrade_and_test() {
-  local deployment_name="$1"
-  local release_name="$2"
-  local namespace="$3"
-  local playwright_project="$4"
-  local url=$5
-  local timeout=${6:-600}
-
-  if [[ -z "$deployment_name" || -z "$release_name" || -z "$namespace" || -z "$playwright_project" || -z "$url" ]]; then
-    log::error "${_TESTING_ERR_MISSING_PARAMS}"
-    log::info "Usage: testing::check_upgrade_and_test <deployment_name> <release_name> <namespace> <playwright_project> <url> [timeout]"
-    return 1
-  fi
-
-  if testing::check_helm_upgrade "${deployment_name}" "${namespace}" "${timeout}"; then
-    testing::check_and_test "${release_name}" "${namespace}" "${playwright_project}" "${url}"
-  else
-    log::error "Helm upgrade encountered an issue or timed out. Exiting..."
-    test_run_tracker::mark_deploy_failed "$playwright_project"
-  fi
-  return 0
 }

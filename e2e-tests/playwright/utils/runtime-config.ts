@@ -7,25 +7,59 @@
  * Design:
  *   - Shared constants live here (app title, guest auth, dynamic plugins, …).
  *   - Helm values YAML is generated with ONLY the overrides that differ from
- *     the chart defaults.  Arrays (extraVolumes, extraVolumeMounts) must be
- *     specified in full because Helm replaces arrays rather than merging them.
+ *     the chart defaults.  The chart owns the system volumes, so
+ *     extraVolumes/extraVolumeMounts only carry the runtime additions.
  *   - Operator ConfigMaps / Backstage CR are generated programmatically.
  *   - CATALOG_INDEX_IMAGE opt-in override: Helm uses
- *     `global.catalogIndex.image.*` --set flags; Operator pushes an env var
+ *     `catalogIndex.image.*` --set flags; Operator pushes an env var
  *     with `containers: ["install-dynamic-plugins"]`.
  */
 
+import type { V1Container } from "@kubernetes/client-node";
 import * as yaml from "yaml";
 
+import {
+  buildCloudSqlProxy,
+  buildCloudSqlProxyVolume,
+  cloudSqlAppConfig,
+  CLOUD_SQL_DB_SECRET,
+  type CloudSqlDeploymentConfig,
+} from "./cloudsql-config";
 import { type ImageRef, buildImageRef, imageRefToString, parseCatalogIndexImage } from "./helper";
 import { BACKSTAGE_BACKEND_CONTAINER } from "./kube-client";
+import { RUNTIME_DATABASE_KNEX_CONFIG } from "./postgres-config";
+import {
+  buildRuntimeCatalogServer,
+  runtimeCatalogAppConfig,
+  RUNTIME_CATALOG_SOURCE,
+  RUNTIME_CATALOG_SECRET,
+  RUNTIME_CATALOG_TOKEN_KEY,
+} from "./runtime-catalog";
 
 // ─── Shared constants ────────────────────────────────────────────────────────
 
 const appTitle = "Red Hat Developer Hub";
-const dynamicPluginsPvcSize = "5Gi";
+const homeExtensions = [
+  { "page:home": false },
+  { "page:homepage": { config: { path: "/", title: "Home" } } },
+  { "translation:app/homepage-translations": true },
+  { "home-page-layout:homepage/dynamic-homepage-layout": { config: { customizable: false } } },
+  { "api:home/visits": true },
+  { "app-root-element:home/visit-listener": true },
+];
 
-/** Backstage CRD API version — update when the CRD version bumps. */
+/**
+ * Auth providers are no longer built into the backend, and the catalog index
+ * ships the guest provider disabled. Without it the guest session has no user
+ * token, so anything that needs one (user identity, TechDocs) returns 401.
+ */
+const guestAuthProviderPlugin = {
+  package:
+    "oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-plugin-auth-backend-module-guest-provider:bs_1.54.6__0.2.22",
+  enabled: true,
+};
+
+/** Current Operator API from rhdh-operator/api/current-types.go; shared by all runtime CR calls. */
 export const BACKSTAGE_CR_API_VERSION = "rhdh.redhat.com/v1alpha5";
 
 // ─── Resolved configuration ─────────────────────────────────────────────────
@@ -35,8 +69,33 @@ export interface RuntimeDeployConfig {
   namespace: string;
   routerBase: string;
   image: ImageRef;
+  internalPostgresqlImage: ImageRef;
   catalogIndex?: ImageRef;
   helm?: { chartUrl: string; chartVersion: string };
+  cloudSql?: CloudSqlDeploymentConfig;
+  catalogProbe?: boolean;
+  externalPostgres?: { host: string; port: number; user: string; databasePrefix: string };
+  revision?: string;
+}
+
+export const RUNTIME_DB_SECRET = "runtime-database";
+
+export function externalPostgresAppConfig(
+  config: NonNullable<RuntimeDeployConfig["externalPostgres"]>,
+) {
+  return {
+    client: "pg",
+    pluginDivisionMode: "database",
+    prefix: config.databasePrefix,
+    knexConfig: RUNTIME_DATABASE_KNEX_CONFIG,
+    connection: {
+      host: "${POSTGRES_HOST}",
+      port: "${POSTGRES_PORT}",
+      user: "${POSTGRES_USER}",
+      password: "${POSTGRES_PASSWORD}",
+      ssl: { ca: { $file: "/opt/app-root/src/postgres-crt.pem" }, rejectUnauthorized: true },
+    },
+  };
 }
 
 /** Typed Backstage CR used by runtime-deploy and schema-mode-setup. */
@@ -79,13 +138,30 @@ export function resolveConfig(routerBase: string): RuntimeDeployConfig {
   const namespace = process.env.NAME_SPACE_RUNTIME ?? "showcase-runtime";
   const imageRegistry = process.env.IMAGE_REGISTRY ?? "quay.io";
   const imageRepo = process.env.IMAGE_REPO ?? "rhdh-community/rhdh";
-  const imageTag = process.env.TAG_NAME ?? "next";
+  const imageDigest = process.env.IMAGE_DIGEST?.trim();
+  const imageTag =
+    imageDigest === undefined || imageDigest === ""
+      ? (process.env.TAG_NAME ?? "next")
+      : imageDigest;
+  if (
+    ((imageDigest !== undefined && imageDigest !== "") || imageTag.startsWith("sha256:")) &&
+    !/^sha256:[a-f0-9]{64}$/u.test(imageTag)
+  ) {
+    throw new Error("IMAGE_DIGEST must be a complete SHA-256 image digest");
+  }
+  const internalPostgresqlImage = buildImageRef(
+    process.env.POSTGRESQL_IMAGE_REGISTRY!,
+    process.env.POSTGRESQL_IMAGE_REPO!,
+    process.env.POSTGRESQL_IMAGE_TAG!,
+  );
 
   const config: RuntimeDeployConfig = {
     releaseName,
     namespace,
     routerBase,
     image: buildImageRef(imageRegistry, imageRepo, imageTag),
+    internalPostgresqlImage,
+    revision: process.env.RUNTIME_RUN_ID,
   };
 
   // CATALOG_INDEX_IMAGE opt-in override
@@ -107,114 +183,182 @@ export function resolveConfig(routerBase: string): RuntimeDeployConfig {
 
 /**
  * Generate a Helm values YAML string containing ONLY the overrides that
- * differ from the chart defaults.
+ * differ from the standalone RHDH chart defaults.
  *
  * Values omitted (inherited from chart defaults):
- *   - global.dynamic.{includes, plugins}
- *   - upstream.nameOverride
- *   - upstream.backstage.appConfig.{app.baseUrl, backend.baseUrl, cors, externalAccess}
- *   - upstream.backstage.extraEnvVars (BACKEND_SECRET, POSTGRESQL_ADMIN_PASSWORD)
- *   - upstream.backstage.installDir
- *   - upstream.postgresql.enabled
+ *   - dynamicPlugins.{includes, plugins}
+ *   - nameOverride
+ *   - appConfig.{app.baseUrl, backend.baseUrl, cors, externalAccess}
+ *   - BACKEND_SECRET and the PostgreSQL credentials (injected by the chart)
+ *   - postgresql.enabled
  *
- * Arrays (extraVolumes, extraVolumeMounts) include chart-default entries
- * because Helm replaces arrays entirely — we add postgres-crt and change
- * dynamic-plugins-root from ephemeral to PVC.
+ * The chart owns the system volumes (dynamic-plugins-root, dynamic-plugins,
+ * dynamic-plugins-npmrc, dynamic-plugins-registry-auth, npmcacache,
+ * extensions-catalog, temp), so only the runtime additions go in
+ * extraVolumes/extraVolumeMounts. dynamic-plugins-root is switched to a PVC
+ * through dynamicPlugins.volume instead of redefining the volume.
  */
 const tpl = (expr: string) => `{{ ${expr} }}`;
 
-export function generateHelmValuesYaml(): string {
+export function generateHelmValuesYaml(config?: RuntimeDeployConfig): string {
   // Build the YAML as a plain object, then dump.
   // Helm template expressions are embedded as literal strings — Helm's
   // template engine evaluates them at render time regardless of whether
   // values come from a file or stdin.
   const printfRelease = (suffix: string) => tpl(`printf "%s-${suffix}" .Release.Name`);
 
+  const cloudSql = config?.cloudSql;
+  const external = config?.externalPostgres;
   const values = {
-    global: {
-      lightspeed: { enabled: false },
-    },
-    upstream: {
-      commonLabels: { "backstage.io/kubernetes-id": "developer-hub" },
-      backstage: {
-        image: { pullPolicy: "Always" },
-        appConfig: {
-          app: { title: appTitle },
-          auth: {
-            environment: "development",
-            providers: {
-              guest: { dangerouslyAllowOutsideDevelopment: true },
-            },
+    strategy: { type: "Recreate" },
+    ...(config?.revision === undefined
+      ? {}
+      : { podAnnotations: { "rhdh.redhat.com/runtime-run": config.revision } }),
+    ...(external
+      ? {
+          postgresql: { enabled: false },
+          externalDatabase: {
+            host: external.host,
+            port: external.port,
+            user: external.user,
+            existingSecretRef: { name: RUNTIME_DB_SECRET, key: "POSTGRES_PASSWORD" },
           },
+        }
+      : {}),
+    ...(cloudSql
+      ? {
+          postgresql: { enabled: false },
+          externalDatabase: {
+            host: "127.0.0.1",
+            port: 5432,
+            user: cloudSql.user,
+            existingSecretRef: { name: CLOUD_SQL_DB_SECRET, key: "POSTGRES_PASSWORD" },
+          },
+          preInitContainers: [buildCloudSqlProxy(cloudSql.instanceConnectionName)],
+          podAnnotations: { "rhdh.redhat.com/cloudsql-revision": cloudSql.revision },
+        }
+      : {}),
+    ...(config?.catalogProbe === true
+      ? {
+          extraContainers: [buildRuntimeCatalogServer(imageRefToString(config.image))],
+        }
+      : {}),
+    extraEnv: [
+      { name: "SEGMENT_TEST_MODE", value: "true" },
+      ...(config?.catalogProbe === true
+        ? [
+            {
+              name: RUNTIME_CATALOG_TOKEN_KEY,
+              valueFrom: {
+                secretKeyRef: { name: RUNTIME_CATALOG_SECRET, key: RUNTIME_CATALOG_TOKEN_KEY },
+              },
+            },
+          ]
+        : []),
+    ],
+    commonLabels: { "backstage.io/kubernetes-id": "developer-hub" },
+    image: { pullPolicy: "Always" },
+    // Runtime tests only cover ConfigMap changes and DB connectivity, so the
+    // Intelligent Assistant sidecar would only slow down every restart.
+    intelligentAssistant: { enabled: false },
+    appConfig: {
+      app: {
+        title: appTitle,
+        // Homepage 3.1 owns the home page and layout in the release catalog.
+        // Match the CI dynamic-plugins-config.yaml instead of the community home page.
+        extensions: homeExtensions,
+      },
+      ...(cloudSql || external || config?.catalogProbe === true
+        ? {
+            backend: {
+              ...(cloudSql ? cloudSqlAppConfig(cloudSql) : {}),
+              ...(external ? { database: externalPostgresAppConfig(external) } : {}),
+              ...(config?.catalogProbe === true ? runtimeCatalogAppConfig() : {}),
+            },
+          }
+        : {}),
+      auth: {
+        environment: "development",
+        providers: {
+          guest: { dangerouslyAllowOutsideDevelopment: true },
         },
-        // Volume mounts — chart defaults + postgres-crt
-        extraVolumeMounts: [
-          {
-            name: "dynamic-plugins-root",
-            mountPath: "/opt/app-root/src/dynamic-plugins-root",
-          },
-          { name: "extensions-catalog", mountPath: "/extensions" },
-          { name: "temp", mountPath: "/tmp" },
-          // Runtime addition: postgres certificate for external DB tests
-          {
-            name: "postgres-crt",
-            mountPath: "/opt/app-root/src/postgres-crt.pem",
-            subPath: "postgres-crt.pem",
-          },
-        ],
-        // Volumes — PVC for dynamic-plugins-root + chart defaults + postgres-crt
-        extraVolumes: [
-          // PVC instead of chart-default ephemeral — persists plugins across
-          // deployment restarts (config-map and schema-mode tests both restart RHDH)
-          {
-            name: "dynamic-plugins-root",
-            persistentVolumeClaim: {
-              claimName: printfRelease("dynamic-plugins-root"),
-            },
-          },
-          // Chart defaults (must repeat because Helm replaces arrays)
-          {
-            name: "dynamic-plugins",
-            configMap: {
-              defaultMode: 420,
-              name: printfRelease("dynamic-plugins"),
-              optional: true,
-            },
-          },
-          {
-            name: "dynamic-plugins-npmrc",
-            secret: {
-              defaultMode: 420,
-              optional: true,
-              secretName: printfRelease("dynamic-plugins-npmrc"),
-            },
-          },
-          {
-            name: "dynamic-plugins-registry-auth",
-            secret: {
-              defaultMode: 416,
-              optional: true,
-              secretName: printfRelease("dynamic-plugins-registry-auth"),
-            },
-          },
-          // Runtime addition
-          {
-            name: "postgres-crt",
-            secret: { secretName: "postgres-crt", optional: true },
-          },
-          { name: "npmcacache", emptyDir: {} },
-          { name: "extensions-catalog", emptyDir: {} },
-          { name: "temp", emptyDir: {} },
-        ],
       },
     },
+    dynamicPlugins: {
+      // PVC instead of the chart-default ephemeral volume — persists plugins
+      // across deployment restarts (config-map and schema-mode tests both
+      // restart RHDH). The PVC is created by runtime-deploy.ts.
+      volume: {
+        type: "pvc",
+        pvc: { claimName: printfRelease("dynamic-plugins-root") },
+      },
+      plugins: [guestAuthProviderPlugin],
+    },
+    // The chart's default-deny NetworkPolicies only let the backend reach the
+    // in-namespace PostgreSQL, so the external DB tests (RDS, Azure) could
+    // never connect. Same allowance CI applies to its namespaces
+    // (netpol-ci-allow-backend-egress.yaml).
+    extraDeploy: [
+      {
+        apiVersion: "networking.k8s.io/v1",
+        kind: "NetworkPolicy",
+        metadata: { name: printfRelease("ci-allow-backend-egress") },
+        spec: {
+          podSelector: {
+            matchLabels: {
+              "app.kubernetes.io/instance": tpl(".Release.Name"),
+              "app.kubernetes.io/component": "backstage",
+            },
+          },
+          policyTypes: ["Egress"],
+          egress: [{}],
+        },
+      },
+    ],
+    // Runtime addition: postgres certificate for external DB tests
+    extraVolumeMounts: [
+      {
+        name: "postgres-crt",
+        mountPath: "/opt/app-root/src/postgres-crt.pem",
+        subPath: "postgres-crt.pem",
+      },
+    ],
+    extraVolumes: [
+      ...(cloudSql ? [buildCloudSqlProxyVolume()] : []),
+      ...(config?.catalogProbe === true
+        ? [{ name: RUNTIME_CATALOG_SOURCE, configMap: { name: RUNTIME_CATALOG_SOURCE } }]
+        : []),
+      {
+        name: "postgres-crt",
+        secret: { secretName: "postgres-crt", optional: true },
+      },
+    ],
   };
 
   return yaml.stringify(values, { lineWidth: 0 });
 }
 
 /**
- * Generate the `--set` arguments for `helm upgrade -i`.
+ * `--set` flags for one chart image. A digest reference (`repo@sha256:...`)
+ * goes to `.digest`, because the chart renders `.tag` as `repo:tag`. A tag
+ * reference clears the chart's default digest so the tag wins.
+ */
+function imageSetArgs(valuesPath: string, image: ImageRef): string[] {
+  const isDigest = image.separator === "@";
+  return [
+    "--set",
+    `${valuesPath}.registry=${image.registry}`,
+    "--set",
+    `${valuesPath}.repository=${image.repository}`,
+    "--set",
+    `${valuesPath}.tag=${isDigest ? "" : image.tag}`,
+    "--set",
+    `${valuesPath}.digest=${isDigest ? image.tag : ""}`,
+  ];
+}
+
+/**
+ * Generate the Helm arguments for `helm upgrade -i`.
  *
  * These are values that must be resolved at deploy time (cluster-specific
  * or image-specific), not baked into the values YAML.
@@ -222,27 +366,16 @@ export function generateHelmValuesYaml(): string {
 export function generateHelmSetArgs(config: RuntimeDeployConfig): string[] {
   const args: string[] = [
     "--set",
-    `global.clusterRouterBase=${config.routerBase}`,
-    "--set",
-    `upstream.backstage.image.registry=${config.image.registry}`,
-    "--set",
-    `upstream.backstage.image.repository=${config.image.repository}`,
-    "--set",
-    `upstream.backstage.image.tag=${config.image.tag}`,
+    `openshift.clusterRouterBase=${config.routerBase}`,
+    ...imageSetArgs("image", config.image),
+    ...imageSetArgs("postgresql.image", config.internalPostgresqlImage),
   ];
 
   // CATALOG_INDEX_IMAGE override — mirrors helm::get_image_params() in
   // .ci/pipelines/lib/helm.sh.  When not set, the chart's built-in
-  // global.catalogIndex default takes effect.
+  // catalogIndex default takes effect.
   if (config.catalogIndex) {
-    args.push(
-      "--set",
-      `global.catalogIndex.image.registry=${config.catalogIndex.registry}`,
-      "--set",
-      `global.catalogIndex.image.repository=${config.catalogIndex.repository}`,
-      "--set",
-      `global.catalogIndex.image.tag=${config.catalogIndex.tag}`,
-    );
+    args.push(...imageSetArgs("catalogIndex.image", config.catalogIndex));
   }
 
   return args;
@@ -256,11 +389,12 @@ export function generateHelmSetArgs(config: RuntimeDeployConfig): string[] {
  * The operator path needs an explicit app-config ConfigMap because it
  * doesn't have Helm template helpers for hostname resolution.
  */
-export function generateAppConfigYaml(runtimeUrl: string): string {
+export function generateAppConfigYaml(runtimeUrl: string, config?: RuntimeDeployConfig): string {
   const appConfig = {
     app: {
       title: appTitle,
       baseUrl: runtimeUrl,
+      extensions: homeExtensions,
     },
     backend: {
       auth: {
@@ -276,6 +410,11 @@ export function generateAppConfigYaml(runtimeUrl: string): string {
       },
       baseUrl: runtimeUrl,
       cors: { origin: runtimeUrl },
+      ...(config?.cloudSql ? cloudSqlAppConfig(config.cloudSql) : {}),
+      ...(config?.externalPostgres
+        ? { database: externalPostgresAppConfig(config.externalPostgres) }
+        : {}),
+      ...(config?.catalogProbe === true ? runtimeCatalogAppConfig("secret") : {}),
     },
     auth: {
       environment: "development",
@@ -293,17 +432,54 @@ export function generateAppConfigYaml(runtimeUrl: string): string {
 /**
  * Generate the dynamic-plugins.yaml content for the operator path.
  *
- * Runtime tests only need a basic RHDH instance (config-map changes, DB
- * connectivity).  We set `includes: []` to prevent loading
- * `dynamic-plugins.default.yaml` — many of its default-enabled plugins
- * crash without external config (GitHub org, GitLab, LDAP, Keycloak,
- * ArgoCD, Kubernetes, orchestrator, etc.) and block the readiness probe.
+ * All Operator runtime targets use the catalog-index defaults, matching Helm
+ * and supplying RHDH's app-auth and homepage frontend modules, with guest auth enabled.
  */
 export function generateDynamicPluginsYaml(): string {
-  return yaml.stringify({ includes: [] as string[], plugins: [] as unknown[] }, { lineWidth: 0 });
+  return yaml.stringify(
+    {
+      // Runtime tests check the actual RHDH sign-in page and homepage, which are
+      // dynamic frontend modules supplied by the catalog index, just as in Helm.
+      includes: ["dynamic-plugins.default.yaml"],
+      plugins: [guestAuthProviderPlugin],
+    },
+    { lineWidth: 0 },
+  );
 }
 
 // ─── Operator Backstage CR generation ────────────────────────────────────────
+
+/**
+ * Init container that blocks until the local PostgreSQL accepts connections.
+ *
+ * The operator starts Backstage and its PostgreSQL StatefulSet at the same
+ * time. The DB Service is headless, so its name does not resolve until the
+ * PostgreSQL pod is ready. When Backstage wins that race, each plugin fails
+ * its database setup with ENOTFOUND, the process stays alive, and the
+ * readiness probe returns 503 until the pod is deleted. The Helm chart avoids
+ * this with a wait-for-db init container doing the same TCP check.
+ */
+function generateWaitForDbInitContainer(image: string, dbHost: string): V1Container {
+  return {
+    name: "wait-for-db",
+    image,
+    command: [
+      "bash",
+      "-c",
+      `until timeout 2 bash -c '>/dev/tcp/${dbHost}/5432' 2>/dev/null; do echo "Waiting for ${dbHost}:5432"; sleep 2; done`,
+    ],
+    securityContext: {
+      readOnlyRootFilesystem: true,
+      allowPrivilegeEscalation: false,
+      runAsNonRoot: true,
+      capabilities: { drop: ["ALL"] },
+    },
+    resources: {
+      requests: { cpu: "50m", memory: "32Mi" },
+      limits: { cpu: "100m", memory: "64Mi" },
+    },
+  };
+}
 
 /**
  * Generate the Backstage CR object for the operator path.
@@ -314,8 +490,11 @@ export function generateDynamicPluginsYaml(): string {
  */
 export function generateBackstageCR(config: RuntimeDeployConfig): BackstageCR {
   const fullImage = imageRefToString(config.image);
+  const cloudSql = config.cloudSql;
+  const external = config.externalPostgres;
 
   const envs: Array<Record<string, unknown>> = [
+    { name: "SEGMENT_TEST_MODE", value: "true" },
     { name: "NODE_OPTIONS", value: "--no-node-snapshot" },
     { name: "NODE_ENV", value: "production" },
     { name: "NODE_TLS_REJECT_UNAUTHORIZED", value: "0" },
@@ -337,27 +516,73 @@ export function generateBackstageCR(config: RuntimeDeployConfig): BackstageCR {
   return {
     kind: "Backstage",
     apiVersion: BACKSTAGE_CR_API_VERSION,
-    metadata: { name: config.releaseName },
+    metadata: {
+      name: config.releaseName,
+      // Operator list merging otherwise appends new init containers after defaults.
+      ...(cloudSql
+        ? { annotations: { "rhdh.redhat.com/deployment-patch-list-merge-mode": "prepend" } }
+        : {}),
+    },
     spec: {
+      ...(external
+        ? { database: { enableLocalDb: false, authSecretName: RUNTIME_DB_SECRET } }
+        : {}),
+      ...(cloudSql
+        ? { database: { enableLocalDb: false, authSecretName: CLOUD_SQL_DB_SECRET } }
+        : {}),
       deployment: {
         patch: {
           spec: {
+            replicas: 1,
+            strategy: { type: "RollingUpdate", rollingUpdate: { maxSurge: 0, maxUnavailable: 1 } },
             template: {
+              ...(config.revision === undefined
+                ? {}
+                : {
+                    metadata: { annotations: { "rhdh.redhat.com/runtime-run": config.revision } },
+                  }),
+              ...(cloudSql
+                ? {
+                    metadata: {
+                      annotations: {
+                        "rhdh.redhat.com/cloudsql-revision": cloudSql.revision,
+                      },
+                    },
+                  }
+                : {}),
               spec: {
-                containers: [{ name: BACKSTAGE_BACKEND_CONTAINER, image: fullImage }],
-                initContainers: [{ name: "install-dynamic-plugins", image: fullImage }],
+                containers: [
+                  {
+                    name: BACKSTAGE_BACKEND_CONTAINER,
+                    image: fullImage,
+                  },
+                  ...(config.catalogProbe === true ? [buildRuntimeCatalogServer(fullImage)] : []),
+                ],
+                initContainers: [
+                  ...(cloudSql ? [buildCloudSqlProxy(cloudSql.instanceConnectionName)] : []),
+                  { name: "install-dynamic-plugins", image: fullImage },
+                  generateWaitForDbInitContainer(
+                    fullImage,
+                    cloudSql
+                      ? "127.0.0.1"
+                      : (external?.host ?? `backstage-psql-${config.releaseName}`),
+                  ),
+                ],
                 volumes: [
+                  ...(cloudSql ? [buildCloudSqlProxyVolume()] : []),
+                  ...(config.catalogProbe === true
+                    ? [
+                        {
+                          name: RUNTIME_CATALOG_SOURCE,
+                          configMap: { name: RUNTIME_CATALOG_SOURCE },
+                        },
+                      ]
+                    : []),
                   {
                     name: "dynamic-plugins-root",
-                    ephemeral: {
-                      volumeClaimTemplate: {
-                        spec: {
-                          accessModes: ["ReadWriteOnce"],
-                          resources: {
-                            requests: { storage: dynamicPluginsPvcSize },
-                          },
-                        },
-                      },
+                    $patch: "replace",
+                    persistentVolumeClaim: {
+                      claimName: `${config.releaseName}-dynamic-plugins-root`,
                     },
                   },
                 ],
@@ -378,7 +603,18 @@ export function generateBackstageCR(config: RuntimeDeployConfig): BackstageCR {
         },
         extraEnvs: {
           envs,
-          secrets: [{ name: "rhdh-runtime-config" }],
+          secrets: [
+            { name: "rhdh-runtime-config" },
+            ...(config.catalogProbe === true
+              ? [
+                  {
+                    name: RUNTIME_CATALOG_SECRET,
+                    key: RUNTIME_CATALOG_TOKEN_KEY,
+                    containers: [BACKSTAGE_BACKEND_CONTAINER],
+                  },
+                ]
+              : []),
+          ],
         },
         route: { enabled: true },
       },

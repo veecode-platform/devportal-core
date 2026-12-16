@@ -18,6 +18,8 @@ import { logReplicaSetStatusImpl } from "./diagnostics/replicasets";
 import { execPodCommandImpl } from "./exec";
 import {
   BACKSTAGE_BACKEND_CONTAINER,
+  buildEnvFromSecretPatch,
+  envVarsNotFromSecret,
   formatKubeErrorLog,
   getErrorStatusCode,
   getKubeApiErrorMessage,
@@ -28,7 +30,13 @@ import {
 } from "./helpers";
 import { checkPodFailureStatesImpl } from "./pod-failure";
 
-export { BACKSTAGE_BACKEND_CONTAINER, getErrorStatusCode, getRhdhDeploymentName, isRecord };
+export {
+  BACKSTAGE_BACKEND_CONTAINER,
+  envVarsNotFromSecret,
+  getErrorStatusCode,
+  getRhdhDeploymentName,
+  isRecord,
+};
 export type { PodFailureResult };
 
 export async function waitForBackstageCrd(
@@ -56,13 +64,49 @@ export async function waitForBackstageCrd(
   throw new Error(`Backstage CRD not available after ${timeoutMs}ms`);
 }
 
+const transportFailures = new Set(["ESOCKETTIMEDOUT", "ETIMEDOUT", "ECONNRESET"]);
+
+/**
+ * Bound each API request and retry idempotent reads on transport failures: a stalled
+ * connection otherwise hangs a poll loop indefinitely. Writes are never replayed.
+ */
+function withRequestTimeout<T extends k8s.CoreV1Api | k8s.AppsV1Api | k8s.CustomObjectsApi>(
+  api: T,
+  timeoutMs: number,
+): T {
+  api.addInterceptor((options) => {
+    options.timeout = timeoutMs;
+  });
+  return new Proxy(api, {
+    get(target, property, receiver) {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof value !== "function" || typeof property !== "string") return value;
+      if (!/^(?:read|list|get)/u.test(property)) return value;
+      return async (...args: unknown[]): Promise<unknown> => {
+        for (let attempt = 1; ; attempt++) {
+          try {
+            const result: unknown = await Reflect.apply(value, target, args);
+            return result;
+          } catch (error) {
+            const code: unknown =
+              typeof error === "object" && error !== null ? Reflect.get(error, "code") : undefined;
+            if (attempt >= 3 || typeof code !== "string" || !transportFailures.has(code))
+              throw error;
+            console.log(`Kubernetes ${property} failed with ${code}; retrying (${attempt}/3)`);
+          }
+        }
+      };
+    },
+  });
+}
+
 export class KubeClient {
   coreV1Api: k8s.CoreV1Api;
   appsApi: k8s.AppsV1Api;
   customObjectsApi: k8s.CustomObjectsApi;
   kc: k8s.KubeConfig;
 
-  constructor() {
+  constructor(requestTimeoutMs?: number) {
     try {
       this.kc = new k8s.KubeConfig();
       this.kc.loadFromOptions({
@@ -92,6 +136,11 @@ export class KubeClient {
       this.appsApi = this.kc.makeApiClient(k8s.AppsV1Api);
       this.coreV1Api = this.kc.makeApiClient(k8s.CoreV1Api);
       this.customObjectsApi = this.kc.makeApiClient(k8s.CustomObjectsApi);
+      if (requestTimeoutMs !== undefined) {
+        this.appsApi = withRequestTimeout(this.appsApi, requestTimeoutMs);
+        this.coreV1Api = withRequestTimeout(this.coreV1Api, requestTimeoutMs);
+        this.customObjectsApi = withRequestTimeout(this.customObjectsApi, requestTimeoutMs);
+      }
     } catch (e) {
       console.log(`Error initializing KubeClient: ${getKubeApiErrorMessage(e)}`);
       throw e;
@@ -611,38 +660,12 @@ export class KubeClient {
       return;
     }
 
-    const existingEnv = containers[containerIdx].env ?? [];
-    const patch: Array<{ op: string; path: string; value?: unknown }> = [];
-
-    // Remove existing env vars with the same names (reverse order)
-    const indicesToRemove = existingEnv
-      .map((e, idx) => ({ name: e.name, idx }))
-      .filter((e) => envVarNames.includes(e.name))
-      .map((e) => e.idx);
-
-    if (indicesToRemove.length > 0) {
-      for (const idx of indicesToRemove.toSorted((a: number, b: number) => b - a)) {
-        patch.push({
-          op: "remove",
-          path: `/spec/template/spec/containers/${containerIdx}/env/${idx}`,
-        });
-      }
-    }
-
-    // Add fresh env vars from the secret
-    for (const name of envVarNames) {
-      patch.push({
-        op: "add",
-        path: `/spec/template/spec/containers/${containerIdx}/env/-`,
-        value: {
-          name,
-          valueFrom: {
-            secretKeyRef: { name: secretName, key: name },
-          },
-        },
-      });
-    }
-
+    const patch = buildEnvFromSecretPatch(
+      containerIdx,
+      containers[containerIdx].env,
+      secretName,
+      envVarNames,
+    );
     await this.jsonPatchDeployment(deploymentName, namespace, patch);
   }
 }
