@@ -48,6 +48,10 @@
  * READS the fixed path /opt/app-root/src/dynamic-plugins.yaml from its CWD;
  * the Containerfile bakes that path as a symlink pointing at this output,
  * which is what bridges the fixed-filename contract onto the volume.
+ * A deploy whose installer reads another path (charts/rhdh, whose subPath
+ * mount turns the symlink target into a read-only ConfigMap) sets
+ * DEVPORTAL_INSTALLER_CONFIG to the file the installer will read, i.e.
+ * <installer CWD>/dynamic-plugins.yaml, and the check below follows it.
  * DEVPORTAL_DB_PATH missing = fatal, same posture as the operator config:
  * guessing a write target under a read-only root helps nobody.
  * The operator document is written back
@@ -194,7 +198,16 @@ function main() {
   // volume). If DEVPORTAL_DB_PATH points somewhere the symlink does not, the
   // installer would warn-and-skip an apparently-missing config and boot a
   // portal with zero level-1 plugins — fail loudly here instead.
-  const INSTALLER_READ_PATH = '/opt/app-root/src/dynamic-plugins.yaml';
+  // DEVPORTAL_INSTALLER_CONFIG names that read path when the installer runs
+  // from another CWD. charts/rhdh mounts its plugins ConfigMap with subPath at
+  // /opt/app-root/src/dynamic-plugins.yaml; the kubelet follows the baked
+  // symlink, so the read-only ConfigMap lands on the symlink target and the
+  // merged file cannot be written there. Such a deploy writes to another
+  // volume (DEVPORTAL_DB_PATH), runs the installer from that directory and
+  // sets DEVPORTAL_INSTALLER_CONFIG to <that directory>/dynamic-plugins.yaml.
+  // The default keeps the baked symlink contract of the VeeCode chart.
+  const INSTALLER_READ_PATH =
+    process.env.DEVPORTAL_INSTALLER_CONFIG || '/opt/app-root/src/dynamic-plugins.yaml';
   let resolved = null;
   try {
     resolved = fs.realpathSync(INSTALLER_READ_PATH);
@@ -205,8 +218,9 @@ function main() {
     fatal(
       `wrote ${OUT_FILE}, but the installer's read path ${INSTALLER_READ_PATH} ` +
         `resolves to ${resolved ?? 'nothing'} — DEVPORTAL_DB_PATH disagrees ` +
-        'with the baked symlink target (/devportal-data); the installer would ' +
-        'silently skip the merged config',
+        'with the baked symlink target (/devportal-data) or with ' +
+        'DEVPORTAL_INSTALLER_CONFIG; the installer would silently skip the ' +
+        'merged config',
     );
   }
 

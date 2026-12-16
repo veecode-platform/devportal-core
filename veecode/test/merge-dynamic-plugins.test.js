@@ -123,4 +123,40 @@ describe('merge-dynamic-plugins.js', () => {
 
     assert.deepEqual(result.document.plugins, [row]);
   });
+
+  it('follows DEVPORTAL_INSTALLER_CONFIG when the installer reads another path', t => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'merge-dynamic-plugins-test-'),
+    );
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const dataPath = path.join(directory, 'init');
+    const operatorPath = path.join(directory, 'operator.yaml');
+    fs.mkdirSync(dataPath);
+    fs.writeFileSync(
+      operatorPath,
+      YAML.stringify({ plugins: [{ package: './dynamic-plugins/dist/a', disabled: false }] }),
+    );
+    const run = installerConfig =>
+      spawnSync(process.execPath, [SCRIPT], {
+        cwd: directory,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          DEVPORTAL_DB_PATH: dataPath,
+          DEVPORTAL_OPERATOR_CONFIG: operatorPath,
+          DEVPORTAL_INSTALLER_CONFIG: installerConfig,
+        },
+      });
+
+    const ok = run(path.join(dataPath, 'dynamic-plugins.yaml'));
+    assert.equal(ok.status, 0, `merge failed:\n${ok.stderr}`);
+    const merged = YAML.parse(
+      fs.readFileSync(path.join(dataPath, 'dynamic-plugins.yaml'), 'utf8'),
+    );
+    assert.equal(merged.plugins.length, 1);
+
+    const mismatch = run(path.join(directory, 'elsewhere.yaml'));
+    assert.equal(mismatch.status, 1);
+    assert.match(mismatch.stderr, /DEVPORTAL_INSTALLER_CONFIG/);
+  });
 });
