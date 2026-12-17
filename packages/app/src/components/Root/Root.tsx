@@ -222,7 +222,12 @@ const SidebarScrollableContent = styled(Box)(({ theme }) => ({
     },
   },
 
-  // Firefox scrollbar to auto-hide it
+  // Firefox scrollbar to auto-hide it. Chrome 121+ also honours scrollbar-color
+  // and then ignores the ::-webkit-scrollbar rules above, drawing a classic
+  // 15px scrollbar that widens the content-sized drawer when the menu starts
+  // to scroll. A thin, always-reserved gutter keeps the drawer width fixed.
+  scrollbarWidth: 'thin',
+  scrollbarGutter: 'stable',
   scrollbarColor: 'transparent transparent',
   '&:hover': {
     scrollbarColor: `${
