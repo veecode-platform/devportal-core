@@ -36,6 +36,10 @@ inputs:
     description: Path to the Containerfile to use
     required: false
     default: 'build/containerfiles/Containerfile'
+  buildArgs:
+    description: Build arguments, one NAME=value per line
+    required: false
+    default: ''
   skipArtifactUpload:
     description: Skip uploading the built image as a GitHub artifact
     required: false
@@ -240,6 +244,7 @@ runs:
         platform: ${{ inputs.platform }}
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
+        build-args: ${{ inputs.buildArgs }}
         extra-args: |
           --network=none
           --volume ${{ env.LOCAL_CACHE_DIR_REALPATH }}:/cachi2:z

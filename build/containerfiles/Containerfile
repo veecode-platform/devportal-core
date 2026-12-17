@@ -470,3 +470,18 @@ RUN chmod a=r ./regenerate-extensions-install.js
 # must land at level 1 instead of the level-0 `includes:` it used to occupy.
 COPY --chown=1001:1001 veecode/merge-dynamic-plugins.js ./
 RUN chmod a=r ./merge-dynamic-plugins.js
+
+# ---------------------------------------------------------------------------
+# VeeCode fork additions (4.0.0-rc.3): versions for the About page.
+# ---------------------------------------------------------------------------
+
+# The about-backend plugin reads backstage.json and devportal.json at the portal root.
+# Publish Edge passes the version it publishes. Without the argument (any other build) the
+# version is the one in the root package.json, never a made-up value.
+COPY --chown=1001:0 backstage.json /opt/app-root/src/backstage.json
+ARG DEVPORTAL_VERSION=""
+RUN DEVPORTAL_VERSION="$DEVPORTAL_VERSION" node -e ' \
+  const version = process.env.DEVPORTAL_VERSION || require("./package.json").version; \
+  if (!version || !require("./backstage.json").version) throw new Error("FATAL: no DevPortal or Backstage version"); \
+  require("fs").writeFileSync("devportal.json", JSON.stringify({ version }, null, 2) + "\n");' \
+  && chmod a=r backstage.json devportal.json && cat devportal.json

@@ -228,6 +228,8 @@ jobs:
           imageTags: |
             type=raw,value=${{ env.VERSION_TAG }}
           platform: ${{ env.PLATFORM }}
+          # The About page shows it (devportal.json, end of the Containerfile).
+          buildArgs: DEVPORTAL_VERSION=${{ inputs.version }}
           skipArtifactUpload: true
           prefetchedCacheDir: hermeto-cache/rhdh
 
