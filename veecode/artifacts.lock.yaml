@@ -1,0 +1,14 @@
+---
+# Files the image build needs that are not yarn, pip or rpm packages. Hermeto downloads them before the build
+# (the {"type": "generic", "path": "./veecode"} entry of fetch-deps), checks these checksums and leaves them in
+# /cachi2/output/deps/generic. The checksums are the ones in checksums.txt of the deck release.
+# To move deck, change the version here and in the Containerfile (DECK_VERSION and the two checksums).
+metadata:
+  version: "1.0"
+artifacts:
+  - download_url: https://github.com/Kong/deck/releases/download/v1.59.1/deck_1.59.1_linux_amd64.tar.gz
+    filename: deck_1.59.1_linux_amd64.tar.gz
+    checksum: sha256:ed92f9def6aaa897903501742fb60e81a2d8b60a9e507b8680b65cce915e4ff9
+  - download_url: https://github.com/Kong/deck/releases/download/v1.59.1/deck_1.59.1_linux_arm64.tar.gz
+    filename: deck_1.59.1_linux_arm64.tar.gz
+    checksum: sha256:dac074457bf3e8652c208c3f64f8069feede9b17d26493eed43e3511f6173da3

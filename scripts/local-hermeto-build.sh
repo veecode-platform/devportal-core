@@ -205,7 +205,7 @@ build_cache() {
     fetch-deps --dev-package-managers \
     --source . \
     --output /cachi2/output \
-    '[{"type": "rpm", "path": "."}, {"type": "yarn","path": "."}, {"type": "pip","path": "./python", "allow_binary": "false"}]'
+    '[{"type": "rpm", "path": "."}, {"type": "yarn","path": "."}, {"type": "pip","path": "./python", "allow_binary": "false"}, {"type": "generic", "path": "./veecode"}]'
 
   podman run --rm -ti \
     "${platform_args[@]}" \

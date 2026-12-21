@@ -485,3 +485,33 @@ RUN DEVPORTAL_VERSION="$DEVPORTAL_VERSION" node -e ' \
   if (!version || !require("./backstage.json").version) throw new Error("FATAL: no DevPortal or Backstage version"); \
   require("fs").writeFileSync("devportal.json", JSON.stringify({ version }, null, 2) + "\n");' \
   && chmod a=r backstage.json devportal.json && cat devportal.json
+
+# ---------------------------------------------------------------------------
+# VeeCode fork additions (4.0.0-rc.5): the deck CLI of Kong.
+# ---------------------------------------------------------------------------
+
+# The scaffolder actions veecode:kong:deck:* run it; the 3.x image carried the same version. The hermetic
+# build has no network: hermeto fetches the archive from veecode/artifacts.lock.yaml. The build outside
+# hermeto downloads it. Both check the sum here, and the build fails if the version is not the expected one.
+# The minimal base has no gzip, so node opens the archive.
+ARG DECK_VERSION=1.59.1
+ARG DECK_SHA256_AMD64=ed92f9def6aaa897903501742fb60e81a2d8b60a9e507b8680b65cce915e4ff9
+ARG DECK_SHA256_ARM64=dac074457bf3e8652c208c3f64f8069feede9b17d26493eed43e3511f6173da3
+USER 0
+RUN set -e; \
+  case "$(uname -m)" in \
+    x86_64) arch=amd64; sum="$DECK_SHA256_AMD64" ;; \
+    aarch64) arch=arm64; sum="$DECK_SHA256_ARM64" ;; \
+    *) echo "FATAL: no deck for $(uname -m)" >&2; exit 1 ;; \
+  esac; \
+  name="deck_${DECK_VERSION}_linux_${arch}.tar.gz"; tmp="$(mktemp -d)"; \
+  if [ -f "/cachi2/output/deps/generic/$name" ]; then cp "/cachi2/output/deps/generic/$name" "$tmp/$name"; \
+  else curl -fsSL -o "$tmp/$name" "https://github.com/Kong/deck/releases/download/v${DECK_VERSION}/$name"; fi; \
+  echo "$sum  $tmp/$name" | sha256sum -c -; \
+  node -e 'const fs = require("fs"); fs.writeFileSync(process.argv[2], require("zlib").gunzipSync(fs.readFileSync(process.argv[1])))' "$tmp/$name" "$tmp/deck.tar"; \
+  tar -xf "$tmp/deck.tar" -C "$tmp" --no-same-owner deck LICENSE; \
+  install -m 0755 "$tmp/deck" /usr/local/bin/deck; \
+  install -m 0644 -D "$tmp/LICENSE" /licenses/deck/LICENSE; \
+  rm -rf "$tmp"; \
+  deck version | tee /dev/stderr | grep -qF "v${DECK_VERSION} "
+USER 1001
