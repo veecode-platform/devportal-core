@@ -27,6 +27,8 @@ factoryPlugins:
     path: backstage-plugin-techdocs
   - repository: quay.io/veecode/backstage-plugin-techdocs-backend
     path: backstage-plugin-techdocs-backend
+  - repository: quay.io/veecode/backstage-plugin-search-backend-module-techdocs
+    path: backstage-plugin-search-backend-module-techdocs
   - repository: quay.io/veecode/backstage-plugin-techdocs-module-addons-contrib
     path: backstage-plugin-techdocs-module-addons-contrib
   - repository: quay.io/veecode/backstage-plugin-notifications
