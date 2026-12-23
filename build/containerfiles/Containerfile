@@ -475,6 +475,17 @@ RUN chmod a=r ./regenerate-extensions-install.js
 COPY --chown=1001:1001 veecode/merge-dynamic-plugins.js ./
 RUN chmod a=r ./merge-dynamic-plugins.js
 
+# The notice about environment variables that enabled plugins read and the portal
+# does not have (ADR-020). missing-variables.js records the variable names of the
+# portal container; the preload prints the notice at the end of the installer and
+# never changes its exit code. The build fails if the installer moves the function
+# that the preload reads the plugin list from.
+COPY --chown=1001:1001 veecode/missing-variables.js veecode/missing-variables-preload.js ./
+RUN chmod a=r ./missing-variables.js ./missing-variables-preload.js \
+    && node -e 'require("./missing-variables-preload.js").assertHook()' \
+    && sed -i 's|^/opt/app-root/src/node_modules/.bin/cli-module-install-dynamic-plugins install |node --require /opt/app-root/src/missing-variables-preload.js &|' ./install-dynamic-plugins.sh \
+    && grep -q '^node --require /opt/app-root/src/missing-variables-preload.js ' ./install-dynamic-plugins.sh
+
 # ---------------------------------------------------------------------------
 # VeeCode fork additions (4.0.0-rc.3): versions for the About page.
 # ---------------------------------------------------------------------------
