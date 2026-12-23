@@ -11,11 +11,21 @@ import {
 } from "@backstage/plugin-app-react";
 import { ContentHeader, UserIdentity } from "@backstage/core-components";
 import { ConfigReader } from "@backstage/config";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  configure,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 
 import { documentTitleModule } from ".";
+
+// The first render loads the whole app, which takes long on a busy machine.
+jest.setTimeout(120_000);
+configure({ asyncUtilTimeout: 30_000 });
 
 const page = (
   name: string,
