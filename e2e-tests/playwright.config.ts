@@ -98,13 +98,14 @@ export default defineConfig({
         "**/playwright/seed.spec.ts",
         "**/playwright/e2e/plugins/rbac/**/*.spec.ts",
         "**/playwright/e2e/**/*-rbac.spec.ts",
-        "**/playwright/e2e/external-database/verify-tls-config-with-external-crunchy.spec.ts",
-        "**/playwright/e2e/auth-providers/**/*.spec.ts",
+        "**/playwright/e2e/external-database/verify-tls-config-with-external-postgres.spec.ts",
         "**/playwright/e2e/external-database/verify-tls-config-with-external-rds.spec.ts",
         "**/playwright/e2e/external-database/verify-tls-config-with-external-azure-db.spec.ts",
         "**/playwright/e2e/external-database/verify-tls-config-with-external-cloudsql.spec.ts",
         "**/playwright/e2e/plugin-division-mode-schema/*.spec.ts",
         "**/playwright/e2e/configuration-test/config-map.spec.ts",
+        // Local-harness only (APP_DEFAULT_LANGUAGE=fr); see playwright.local-default-language.config.ts
+        "**/playwright/e2e/default-language.spec.ts",
       ],
     },
     {
@@ -112,21 +113,8 @@ export default defineConfig({
       dependencies: [PW_PROJECT.SMOKE_TEST],
       testMatch: [
         "**/playwright/e2e/**/*-rbac.spec.ts",
-        "**/playwright/e2e/external-database/verify-tls-config-with-external-crunchy.spec.ts",
+        "**/playwright/e2e/external-database/verify-tls-config-with-external-postgres.spec.ts",
       ],
-    },
-    {
-      name: PW_PROJECT.SHOWCASE_AUTH_PROVIDERS,
-      timeout: 600 * 1000,
-      testMatch: ["**/playwright/e2e/auth-providers/*.spec.ts"],
-      testIgnore: [
-        // temporarily disable github-happy-path
-        "**/playwright/e2e/auth-providers/github-happy-path.spec.ts",
-        "**/playwright/e2e/external-database/verify-tls-config-with-external-rds.spec.ts",
-        "**/playwright/e2e/external-database/verify-tls-config-with-external-azure-db.spec.ts",
-        "**/playwright/e2e/external-database/verify-tls-config-with-external-cloudsql.spec.ts",
-      ],
-      retries: 1,
     },
     {
       name: PW_PROJECT.SHOWCASE_K8S,
@@ -137,8 +125,7 @@ export default defineConfig({
         "**/playwright/e2e/smoke-test.spec.ts",
         "**/playwright/e2e/plugins/rbac/**/*.spec.ts",
         "**/playwright/e2e/**/*-rbac.spec.ts",
-        "**/playwright/e2e/external-database/verify-tls-config-with-external-crunchy.spec.ts",
-        "**/playwright/e2e/auth-providers/**/*.spec.ts",
+        "**/playwright/e2e/external-database/verify-tls-config-with-external-postgres.spec.ts",
         "**/playwright/e2e/plugins/scaffolder-backend-module-annotator/**/*.spec.ts",
         "**/playwright/e2e/plugins/scaffolder-relation-processor/**/*.spec.ts",
         "**/playwright/e2e/plugins/ocm.spec.ts",
@@ -149,6 +136,7 @@ export default defineConfig({
         "**/playwright/e2e/configuration-test/config-map.spec.ts",
         "**/playwright/e2e/github-happy-path.spec.ts",
         "**/playwright/e2e/plugin-division-mode-schema/*.spec.ts",
+        "**/playwright/e2e/default-language.spec.ts",
       ],
     },
     {
@@ -164,8 +152,7 @@ export default defineConfig({
         "**/playwright/seed.spec.ts",
         "**/playwright/e2e/plugins/rbac/**/*.spec.ts",
         "**/playwright/e2e/**/*-rbac.spec.ts",
-        "**/playwright/e2e/external-database/verify-tls-config-with-external-crunchy.spec.ts",
-        "**/playwright/e2e/auth-providers/**/*.spec.ts",
+        "**/playwright/e2e/external-database/verify-tls-config-with-external-postgres.spec.ts",
         "**/playwright/e2e/plugins/scaffolder-backend-module-annotator/**/*.spec.ts",
         "**/playwright/e2e/plugins/scaffolder-relation-processor/**/*.spec.ts",
         "**/playwright/e2e/audit-log/**/*.spec.ts",
@@ -175,6 +162,7 @@ export default defineConfig({
         "**/playwright/e2e/configuration-test/config-map.spec.ts",
         "**/playwright/e2e/github-happy-path.spec.ts",
         "**/playwright/e2e/plugin-division-mode-schema/*.spec.ts",
+        "**/playwright/e2e/default-language.spec.ts",
       ],
     },
     {
@@ -210,6 +198,8 @@ export default defineConfig({
     {
       name: PW_PROJECT.ANY_TEST,
       testMatch: "**/*.spec.ts",
+      // Local-harness only (APP_DEFAULT_LANGUAGE=fr); see playwright.local-default-language.config.ts
+      testIgnore: ["**/playwright/e2e/default-language.spec.ts"],
     },
     {
       name: PW_PROJECT.SHOWCASE_UPGRADE,

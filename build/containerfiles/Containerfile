@@ -15,7 +15,7 @@
 
 # Stage 1 - Build nodejs skeleton
 # https://registry.access.redhat.com/ubi10/nodejs-24
-FROM registry.access.redhat.com/ubi10/nodejs-24:10.2-1793854619@sha256:57212ff4d61b69442054ba664b9801d0c9368310417847e86bcdc644e46e1e29 AS skeleton
+FROM registry.access.redhat.com/ubi10/nodejs-24:10.3-1797407198@sha256:a531403d135dbe0819d695e522c857114eec8c4e83d2f7ad0d6d0732a1ae1481 AS skeleton
 # hadolint ignore=DL3002
 USER 0
 
@@ -225,7 +225,7 @@ RUN hadFail=0; for d in $(find /tmp -name "yarn*log*" || true) $(find /tmp/xfs-*
 # Prevents duplicating the same dependencies in the final minimal image.
 # hadolint ignore=DL3013,DL3041,SC2086
 COPY $EXTERNAL_SOURCE_NESTED/python/ ./python/
-RUN dnf install -y python3.12 python3.12-pip python3.12-devel 1>/dev/null 2>&1 && \
+RUN dnf install -y python3.12 python3.12-pip python3.12-devel python3.12-setuptools-wheel && \
   python3.12 -m venv /opt/techdocs-venv && \
   /opt/techdocs-venv/bin/pip install --no-cache-dir --upgrade pip setuptools pyyaml && \
   /opt/techdocs-venv/bin/pip install --no-cache-dir -r python/requirements.txt -r python/requirements-build.txt && \
@@ -241,7 +241,7 @@ RUN rm -rf \
 
 # Stage 5 - Build the runner image
 # https://registry.access.redhat.com/ubi10/nodejs-24-minimal
-FROM registry.access.redhat.com/ubi10/nodejs-24-minimal:10.2-1793706601@sha256:835b92ddef05d7929ca1db0272f4eda24b84df964dafe7b559fe09ce40a1c0b0 AS runner
+FROM registry.access.redhat.com/ubi10/nodejs-24-minimal:10.3-1797548619@sha256:618e74e85788ac45da30070e7c418a81e8ae001469f70148ae142a08d53eca76 AS runner
 USER 0
 
 ENV EXTERNAL_SOURCE_NESTED=.
@@ -253,9 +253,16 @@ WORKDIR $CONTAINER_SOURCE/
 #   export PIP_NO_INDEX=true
 
 # Runtime Python for techdocs (interpreter + skopeo only; mkdocs lives in the pre-built venv from techdocs stage)
-RUN microdnf install -y python3.12 skopeo 1>/dev/null 2>&1; \
+# expat (python3.12-libs), libseccomp and libmnl (skopeo deps) are listed explicitly: they are NOT in the
+# nodejs-24-minimal base, but ARE in the full nodejs-24 base, so they are easy to lose from the hermetic
+# mirror (RHDHBUGS-4140). Keep them in rpms.in.yaml too.
+# Never discard microdnf output/exit code: a failed install must fail the build, not ship an image with
+# dangling /usr/bin/python alternatives symlinks. python/skopeo are executed as a final sanity check.
+RUN microdnf install -y python3.12 python3.12-setuptools-wheel skopeo expat libseccomp libmnl && \
   alternatives --install /usr/bin/python python /usr/bin/python3.12 1 && \
   alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 1 && \
+  python --version && \
+  skopeo --version && \
   microdnf clean all
 
 # Node links the system libbrotli, and this base still ships 1.1.0-8.el10_2 (CVE-2026-111497).
@@ -276,6 +283,9 @@ COPY --from=cleanup --chown=1001:1001 "$CONTAINER_SOURCE"/ ./
 COPY --from=cleanup --chown=1001:1001 /opt/techdocs-venv /opt/techdocs-venv
 
 ENV PATH="/opt/techdocs-venv/bin:${PATH}"
+
+# Verify the copied venv uses the runner interpreter and retains SOCKS support.
+RUN python --version && python3 --version && mkdocs --version && python -c "import socks"
 
 # RHIDP-4220 - make Konflux preflight and EC checks happy - [check-container] Create a directory named /licenses and include all relevant licensing
 COPY $EXTERNAL_SOURCE_NESTED/LICENSE /licenses/
@@ -325,16 +335,10 @@ ENV NPM_CONFIG_ignore-scripts='true'
 ENV SEGMENT_WRITE_KEY=mUr49Tkld5bj1lFFPxxqHrAzkQMRINvF
 ENV SEGMENT_TEST_MODE=false
 
-# RHIDP-2217: corporate proxy support (configured using 'global-agent' for 'node-fetch' calls and 'undici' for 'fetch' calls)
-# This is to avoid having to define several environment variables for the same purpose,
-# i.e, GLOBAL_AGENT_HTTP(S)_PROXY (for 'global-agent') and the conventional HTTP(S)_PROXY (honored by other libraries like Axios).
-# By setting GLOBAL_AGENT_ENVIRONMENT_VARIABLE_NAMESPACE to an empty value,
-# 'global-agent' will use the same HTTP_PROXY, HTTPS_PROXY and NO_PROXY environment variables.
-ENV GLOBAL_AGENT_ENVIRONMENT_VARIABLE_NAMESPACE=''
-
 # RHDHBUGS-106,RHIDP-4646: requests to the loopback interface should bypass the corporate proxy if set.
-# Note that NO_PROXY will take effect only if the 'HTTP(S)_PROXY' environment variables are set.
-# Users can still override this when running the image.
+# NO_PROXY is honored for outbound Node traffic only when adopters enable proxying
+# (NODE_USE_ENV_PROXY=1 with HTTP_PROXY/HTTPS_PROXY). This image default does not turn proxying on.
+# Users can still override NO_PROXY when running the image.
 ENV NO_PROXY='localhost,127.0.0.1'
 
 # The `--no-node-snapshot` node option enables the usage of the backstage scaffolder on nodejs 20+

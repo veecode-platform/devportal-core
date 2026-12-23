@@ -34,7 +34,7 @@ For scenarios where tests are not automatically triggered, or when you need to m
    - `PLATFORM`: The target platform (e.g., `ocp`, `aks`, `gke`)
    - `VERSION`: The platform version (e.g., `v4-17`, `v4-18`, `v4-19`)
    - `INSTALL_METHOD`: The deployment method (e.g., `helm`, `operator`)
-   - `SPECIAL_TEST`: Optional special test type (e.g., `auth-providers`, `upgrade`)
+   - `SPECIAL_TEST`: Optional special test type (e.g., `upgrade`)
 
    Use `/test ?` to see the complete list of available jobs for your specific branch and PR context.
 
@@ -108,6 +108,8 @@ Localization tests verify that the RHDH UI displays correctly translated strings
 - **Playwright Projects:** `showcase-localization-de`, `showcase-localization-es`, `showcase-localization-fr`, `showcase-localization-it`, `showcase-localization-ja`
 
 The localization test implementation is in `.ci/pipelines/jobs/ocp-localization.sh` (`run_localization_tests()` function).
+
+Those projects seed `localStorage.language` and keep deploy `defaultLanguage: en`. Coverage for a non-English `defaultLanguage` (no stored language) lives in the cluster-free harness — see [default-language.md](./default-language.md).
 
 ### CI Job Definitions
 

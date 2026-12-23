@@ -28,9 +28,7 @@ Functions: `k8s_wait::deployment`, `k8s_wait::job`, `k8s_wait::service`, `k8s_wa
 
 Operator and OLM installations.
 
-Functions: `operator::install_subscription`, `operator::check_status`,
-`operator::install_postgres_ocp`, `operator::install_postgres_k8s`, `operator::install_olm`,
-`operator::uninstall_olm`
+Functions: `operator::install_tekton`, `operator::install_olm`, `operator::uninstall_olm`
 
 ### `helm.sh`
 
@@ -60,6 +58,13 @@ Testing utilities for CI pipelines including Playwright test execution and healt
 
 Functions: `testing::run_tests`, `testing::check_backstage_running`, `testing::check_and_test`,
 `testing::check_helm_upgrade`
+
+### `keycloak.sh`
+
+In-cluster Keycloak for the OIDC sign-in and `keycloakOrg` catalog tests (realm in
+`resources/keycloak/`).
+
+Functions: `keycloak::deploy`, `keycloak::delete`
 
 ### `postgres.sh`
 
