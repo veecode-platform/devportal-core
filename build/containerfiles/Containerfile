@@ -494,13 +494,13 @@ RUN DEVPORTAL_VERSION="$DEVPORTAL_VERSION" node -e ' \
 # VeeCode fork additions (4.0.0-rc.5): the deck CLI of Kong.
 # ---------------------------------------------------------------------------
 
-# The scaffolder actions veecode:kong:deck:* run it; the 3.x image carried the same version. The hermetic
+# The scaffolder actions veecode:kong:deck:* run it. The hermetic
 # build has no network: hermeto fetches the archive from veecode/artifacts.lock.yaml. The build outside
 # hermeto downloads it. Both check the sum here, and the build fails if the version is not the expected one.
 # The minimal base has no gzip, so node opens the archive.
-ARG DECK_VERSION=1.59.1
-ARG DECK_SHA256_AMD64=ed92f9def6aaa897903501742fb60e81a2d8b60a9e507b8680b65cce915e4ff9
-ARG DECK_SHA256_ARM64=dac074457bf3e8652c208c3f64f8069feede9b17d26493eed43e3511f6173da3
+ARG DECK_VERSION=1.71.0
+ARG DECK_SHA256_AMD64=05a08461de2e50c26f6ec3db729ecaff31556eb7d4eeb5cffa3c2212fe200b48
+ARG DECK_SHA256_ARM64=8c9f686aa7539a857e412cefbaecb94b5f09f2fc55c981a1196c6414ca7562f4
 USER 0
 RUN set -e; \
   case "$(uname -m)" in \

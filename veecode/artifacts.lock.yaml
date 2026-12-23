@@ -6,9 +6,9 @@
 metadata:
   version: "1.0"
 artifacts:
-  - download_url: https://github.com/Kong/deck/releases/download/v1.59.1/deck_1.59.1_linux_amd64.tar.gz
-    filename: deck_1.59.1_linux_amd64.tar.gz
-    checksum: sha256:ed92f9def6aaa897903501742fb60e81a2d8b60a9e507b8680b65cce915e4ff9
-  - download_url: https://github.com/Kong/deck/releases/download/v1.59.1/deck_1.59.1_linux_arm64.tar.gz
-    filename: deck_1.59.1_linux_arm64.tar.gz
-    checksum: sha256:dac074457bf3e8652c208c3f64f8069feede9b17d26493eed43e3511f6173da3
+  - download_url: https://github.com/Kong/deck/releases/download/v1.71.0/deck_1.71.0_linux_amd64.tar.gz
+    filename: deck_1.71.0_linux_amd64.tar.gz
+    checksum: sha256:05a08461de2e50c26f6ec3db729ecaff31556eb7d4eeb5cffa3c2212fe200b48
+  - download_url: https://github.com/Kong/deck/releases/download/v1.71.0/deck_1.71.0_linux_arm64.tar.gz
+    filename: deck_1.71.0_linux_arm64.tar.gz
+    checksum: sha256:8c9f686aa7539a857e412cefbaecb94b5f09f2fc55c981a1196c6414ca7562f4
