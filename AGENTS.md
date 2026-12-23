@@ -63,8 +63,9 @@ Cut a release with the `devportal-release` skill
 (`.rulesync/skills/devportal-release/`); it walks every hop below and checks
 the end state.
 
-`publish-edge.yaml` with `publish=true` pushes the immutable version tag and
-moves `:edge` to the same digest. The chart then moves `appVersion`, the image
+`publish-edge.yaml` with `publish=true` pushes the immutable version tag. On
+this branch it does not move `:edge`, which serves 3.x until the final 4.x
+release (ADR-019); `move_edge=true` moves it to the same digest. The chart then moves `appVersion`, the image
 tag and the digest together in `veecode-platform/devportal-chart`, whose CI
 rejects a mismatch.
 

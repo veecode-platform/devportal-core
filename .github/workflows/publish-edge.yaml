@@ -40,10 +40,10 @@ on:
         required: false
         default: "3.0.0-alpha.1"
       move_edge:
-        description: "Also point :edge at this version (false = push only the version tag, for a pull request candidate)"
+        description: "Also point :edge at this version (4.x: keep false, because :edge serves 3.x until the final release; ADR-019)"
         type: boolean
         required: false
-        default: true
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -330,7 +330,7 @@ jobs:
       # digest set, so "edge" points at the same manifest-list digest as
       # the immutable version tag structurally, not by a separate step that
       # could drift.
-      - name: Create manifest list and push (version, and edge unless move_edge is false)
+      - name: Create manifest list and push (version, and edge only if move_edge is true)
         working-directory: /tmp/digests
         run: |
           tag_args=(-t "${REGISTRY}/${REGISTRY_IMAGE}:${VERSION}")
