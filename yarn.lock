@@ -13074,6 +13074,7 @@ __metadata:
     prettier: "npm:3.9.6"
     react: "npm:18.3.1"
     react-dom: "npm:18.3.1"
+    react-helmet: "npm:6.1.0"
     react-router: "npm:6.30.6"
     react-router-dom: "npm:6.30.6"
     react-use: "npm:17.6.1"

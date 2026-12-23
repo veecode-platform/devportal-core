@@ -13,6 +13,7 @@ import translationsApiModule from "@red-hat-developer-hub/backstage-plugin-trans
 
 import { rhdhApisModule, rhdhCatalogGraphPlugin } from "./apis/apisModule";
 import { catalogCreatedAtModule } from "./modules/catalog";
+import { documentTitleModule } from "./modules/document-title";
 import { rhdhScaffolderPlugin } from "./modules/scaffolder";
 import { userSettingsGeneralModule } from "./modules/user-settings";
 import { rhdhTranslationsModule } from "./translations/translationsModule";
@@ -43,6 +44,7 @@ const app = createApp({
     // RHDH modules (local to app)
     userSettingsGeneralModule, // build-metadata InfoCard on Settings / General
     rhdhApisModule, // storage API
+    documentTitleModule, // VeeCode: page name in the browser tab
     translationsApiModule,
     rhdhTranslationsModule, // RHDH + plugin translation overrides (de, es, fr, it, ja)
     rhdhThemeModule, // RHDH light/dark themes
