@@ -236,7 +236,7 @@ pins. The 3.0.x line baked that list into the image, so a patch on that line fol
    release tag, but the per-plugin candidate images are already pushed; scan them by digest.
 3. **Get the release tags.** The per-plugin tag is the plugin version and is immutable (ADR-008): the publish
    skips a tag that exists, so a rebuild with the same version publishes nothing. Either the plugin version changes,
-   or Gio approves an exception: `delete-plugin-tags.yaml` in the overlays (dry run first; it checks each tag's
+   or the maintainer approves an exception: `delete-plugin-tags.yaml` in the overlays (dry run first; it checks each tag's
    digest and that a `face-*`/`anchor-*` tag keeps it alive), a row in ADR-008's exception table, then a publish.
    A scoped dispatch skips workspaces unchanged since the last published commit; touch the workspace's
    `plugins-list.yaml` comment in a PR to make the push publish them. The overlays' `check-catalog-packages` fails
