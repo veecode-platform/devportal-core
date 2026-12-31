@@ -1,6 +1,6 @@
 # Upstream drift manifest for devportal-core
 
-> **Branch rename (2026-08-26, ADR-009 in devportal-planning):** the product
+> **Branch rename (2026-08-26, ADR-009 in the planning repository):** the product
 > branch `veecode/main` is now **`main`**; the untouched upstream mirror that
 > used to be `main` is now **`upstream/main`**. Reason: Backstage's GitHub URL
 > reader cannot resolve `blob/<branch-with-slash>/<path>` through the API.
@@ -11,9 +11,9 @@
 
 This repository is a fork of [redhat-developer/rhdh](https://github.com/redhat-developer/rhdh),
 maintained as the product base for **VeeCode DevPortal**. Planning, tickets, and
-mission conventions live in [veecode-platform/devportal-planning](https://github.com/veecode-platform/devportal-planning)
-(private) — read that repo's `AGENTS.md` for the full mission context before
-making structural changes here.
+mission conventions live in the private planning repository. Maintainers read
+its `AGENTS.md` for the full mission context before making structural changes
+here.
 
 ## Branch layout
 
@@ -60,7 +60,7 @@ allowed to lose** on the next upstream merge.
 | `build/containerfiles/Containerfile` (last block), `veecode/artifacts.lock.yaml`, and the `fetch-deps` input in `.github/actions/docker-build/action.yaml`, `.github/workflows/publish-edge.yaml`, `.github/workflows/next-build-image.yaml` and `scripts/local-hermeto-build.sh` | added / modified (4.0.0-rc.5, 4.0.0-rc.6) | The image carries `deck` 1.71.0 in `/usr/local/bin`, the Kong CLI that the `veecode:kong:deck:*` scaffolder actions run; rc.5 had 1.59.1. The build has no network, so hermeto downloads the archive of each architecture as a `generic` dependency. The checksum is checked twice, by hermeto and in the Containerfile, and the build fails if `deck version` is not the expected one. A `fetch-deps` call without the `generic` entry makes the hermetic build fail at this block. RHDH has no equivalent. |
 | `docs/release-notes/3.0.0.md` | added | States that 18 face entries are enabled by default, an enabled former Tech Radar local-path override loaded alongside the OCI face entry in a beta.10 runtime check, and tag or digest overrides pin an artifact version. |
 | `docs/release-notes/3.1.0.md` | added | States that the 3.1.0 image has no `dynamic-plugins/` directory and its installer skips former `./dynamic-plugins/dist/...` entries with exit 0, lists the Scaffolder, multer and proxy-addr fixes, the RBAC backend 8.1.4 and frontend 2.3.1 pair, the versions kept at their 3.0.x levels, the factory plugin list that replaces the baked plugin file, the chart 1.1.0 upgrade checks for an old include, a digest override and `--reuse-values`, the table that holds Marketplace selections, the qualification run, and the 1.54.9 catalog index that the overlays change merged. |
-| `veecode/app-config.veecode.yaml` | added M2, **REMOVED at M4.6** | Guest→admin auth mapping (with `dangerouslyAllowOutsideDevelopment: true`, mirroring the 2.x platform default), loaded as the image ENTRYPOINT's fourth `--config` — M2; ported to `veecode/main` at M3.5. **Deleted in `3.0.0-beta.1`**: a fixed ENTRYPOINT array admits no conditional argument without a shell wrapper (the 2.x smart-entrypoint pattern this fork reverses), so welded here the guest provider had no off switch — chart-side `extraAppConfig` only appends and cannot remove a key the image already set. The fragment now ships in the VeeCode default config (chart values / local runner), where delivering it or not is the lever. Rationale: devportal-planning `docs/adr/003` amendment point 9 + `docs/milestones/M4.6.md`. The `veecode/release-1.10` copy remains, frozen at `3.0.0-alpha.4`. |
+| `veecode/app-config.veecode.yaml` | added M2, **REMOVED at M4.6** | Guest→admin auth mapping (with `dangerouslyAllowOutsideDevelopment: true`, mirroring the 2.x platform default), loaded as the image ENTRYPOINT's fourth `--config` — M2; ported to `veecode/main` at M3.5. **Deleted in `3.0.0-beta.1`**: a fixed ENTRYPOINT array admits no conditional argument without a shell wrapper (the 2.x smart-entrypoint pattern this fork reverses), so welded here the guest provider had no off switch — chart-side `extraAppConfig` only appends and cannot remove a key the image already set. The fragment now ships in the VeeCode default config (chart values / local runner), where delivering it or not is the lever. Rationale: planning repository, `docs/adr/003` amendment point 9 + `docs/milestones/M4.6.md`. The `veecode/release-1.10` copy remains, frozen at `3.0.0-alpha.4`. |
 | `veecode/regenerate-extensions-install.js` | added | Stateless Postgres→YAML pre-step ported from devportal-platform's ADR-014 (`docker/regenerate-extensions-install.js`) — M3 front 3, decision Q7. Staged in the image (COPY only) but never executed by any code path here — no ENTRYPOINT/CMD reference to it; orchestration outside this repo chains it ahead of the installer at the install-step (`node regenerate-extensions-install.js --config <...> && sh install-dynamic-plugins.sh <root>`). Trimmed vs. the 2.x original: CWD-relative paths instead of `/app`, and the `EXTENSIONS_PRESTEP_FAIL_CLOSED`/exit-78 escape hatch dropped entirely (D2: this pre-step script itself never fails closed on boot — a DB or write error always degrades to "leave the existing YAML in place"). Since round 1, a marketplace row for a face plugin maps to the face entry with `samePlugin`; the generated entry uses that face package and a boolean `disabled`, skips digest resolution and persistence, and warns when it ignores `pluginConfig`. Disabled rows for the four protected Marketplace face plugins are ignored with a warning. A selector-less row matching face entries with distinct selectors is warned and handled as a non-face row. It pins every enabled OCI selection to a digest, with or without a `!` selector, whether the ref names a tag or a digest: a stored `resolved_digest` is reused with no registry call, and otherwise the ref is resolved once with `skopeo inspect --no-tags` (the tag list goes to the reference's own host, not to its `registries.conf` mirror), which is also the check that the image exists (the installer fails the whole install on one missing image); the digest is stored when that column exists. An enabled row whose digest cannot be resolved is skipped with a warning instead of abandoning the whole regeneration, and disabled rows are never resolved. OCI rows are reduced before resolution because installer 0.4.1 (the version on `main` when this was observed) fails the whole install when two enabled entries use one plugin key. Selector-bearing rows are grouped by exact repository and selector. Selector-less rows join the group only when the repository has one distinct selector; with multiple selectors, they are omitted with a warning naming the selector-less and matched selector-bearing rows because the installer rejects a path-less reference to a multi-plugin image. Selector-less-only rows form one group. Within a group, `preferredRow` keeps an enabled row over a disabled row, then the latest `updated_at`, and warns for discarded rows. This grouping adds no table write. Rows that are not OCI refs are not grouped. `veecode/test/regenerate-extensions-install.test.js` covers these rules, the four ambiguous selector omission cases (both repository orderings with the selector-less row newest and oldest), the two-row preference, ambiguous face matches, and the real product face. Ported to `veecode/main` at M3.5 (the product branch going forward); the `veecode/release-1.10` copy remains, frozen at `3.0.0-alpha.4`. |
 | `veecode/test/regenerate-extensions-install.test.js` | added | `node:test` suite for `regenerate-extensions-install.js`. Database-backed cases seed `marketplace_installations` in Postgres, put a fake `skopeo` first on `PATH`, run the script, and assert the generated YAML, stored digests and logs. It covers the 11 shared `samePlugin` vectors, face mapping and protection, the real face file, selector differences, the four ambiguous selector-less omission cases (both repository orderings with the row newest and oldest), the single-selector preferred row, and ambiguous face matching with non-face omission. Run by `veecode-prestep-test.yaml`. |
 | `.github/workflows/veecode-prestep-test.yaml` | added | Runs `node --test "veecode/test/*.test.js"` on pull requests that touch `veecode/**`, `yarn.lock` or `.nvmrc`, with a Postgres service container and Node from `.nvmrc`. It installs only `pg`, `yaml` and `@backstage/config-loader`, pinned to the versions `yarn.lock` resolves (they are transitive dependencies of `packages/backend`), and fails when `yarn.lock` stops resolving those versions. No other workflow runs a test for `veecode/`. |
@@ -159,7 +159,7 @@ frontend system. The rows above that name this line describe its state.
 ## Documented deviations from the M0 spec
 
 - **Sync-conflict issue destination**: the M0 spec calls for the conflict
-  issue to be opened in `devportal-planning` (private) so it lands next to
+  issue to be opened in the planning repository (private) so it lands next to
   the planning tracker. That cross-repo write would require provisioning a
   PAT secret in this public fork solely to file issues in a private repo,
   which is disproportionate for M0. Instead, `upstream-sync.yaml` opens the
@@ -170,42 +170,9 @@ frontend system. The rows above that name this line describe its state.
   Revisit if/when a scoped bot token for cross-repo issue creation is
   provisioned.
 
-- **`veecode/**` ruleset has no `pull_request` rule**: the ruleset API
-  rejected the intended bypass actor for the GitHub Actions app
-  (`actor_type: Integration, actor_id: 15368`) with:
-  `"Actor GitHub Actions integration must be part of the ruleset source or
-  owner organization"`. The app ID is globally correct (verified against
-  `GET /apps/github-actions`), but it is not usable as a bypass actor for
-  this org/repo. Per the fallback instruction, the ruleset
-  (`veecode-branch-protection`, id `20555019`) was created with only
-  `deletion` and `non_fast_forward`, bypass actor `RepositoryRole` id `5`
-  (repo admin) only — no `pull_request` rule.
-  **Consequence**: `veecode/main` and `veecode/release-1.10` currently have
-  **no require-PR protection**. Anyone with write access can push directly
-  to either branch; only deletion and force-push/history-rewrite are
-  blocked. This is the concrete exposure created by the fallback, not just
-  an absent rule name — flag for a follow-up once org-app bypass is sorted
-  out (e.g., an org admin re-checks whether the GitHub Actions app needs to
-  be explicitly registered as an org-level ruleset bypass candidate).
-  `upstream-sync.yaml`'s own pushes are plain fast-forward merges (never
-  force-pushes), so `non_fast_forward` alone does not block the sync bot —
-  but this has not been empirically verified yet: upstream hasn't moved
-  since fork creation, so the first sync dry-run's merges are no-ops and
-  its `git push` never actually updates a ref. Treat the bot's push as
-  compatible with the ruleset by reasoning, not as proven.
+- **Repository settings**: the planning repository records them.
 
 ## Documented deviations from the M1 spec
-
-- **Secret names: `DOCKER_USERNAME`/`DOCKER_PASSWORD`, not
-  `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`**. The M1 spec (and its M0
-  prerequisite) called for a dedicated, push-only credential pair
-  provisioned specifically for this fork. Decision by Gio, 2026-08-07:
-  `publish-edge.yaml` uses the existing org-level `DOCKER_USERNAME` /
-  `DOCKER_PASSWORD` secrets already visible to this repo (see "Known risk:
-  shared Docker Hub org secret" below) instead of provisioning a new pair.
-  This is a decision to accept the pre-existing exposure rather than an
-  oversight — the dedicated-credential mitigation described in the M0
-  prerequisite was not carried out.
 
 - **`publish-edge.yaml` exists on two branches, not one.** The M1 spec says
   to add it on `veecode/release-1.10` only. In practice, GitHub does not
@@ -267,29 +234,4 @@ GitHub secret scanning and push protection are **enabled** on this repo
 `secret-scan.yaml` adds gitleaks as a defense-in-depth layer, scoped to the
 commits introduced by each push/PR (`--log-opts` with the push's
 before/after range, or the PR's base/head range) rather than the repo's
-full history. A one-time full-history scan at fork bootstrap
-(`fetch-depth: 0`, no range restriction) scanned upstream's ~4,100-commit
-history and found **33 pre-existing findings**, all inherited from before
-this fork existed (the repo was previously `janus-idp/backstage-showcase`).
-These cannot be remediated without rewriting public history, which this
-mission's conventions forbid. They are out of scope for M0; track a
-follow-up ticket in `devportal-planning` to triage them (redacted findings
-only — the workflow run log has the details).
-
-## Known risk: shared Docker Hub org secret already visible to this fork
-
-`GET /repos/veecode-platform/devportal-core/actions/organization-secrets`
-returns 8 org-level secrets already accessible to this repo, including
-`DOCKER_USERNAME` / `DOCKER_PASSWORD`. No workflow in this fork currently
-references either secret, so the exposure is latent, not live. It is
-**not confirmed** whether this is the same credential `devportal-platform`'s
-`publish.yml` uses — the M0 prerequisite names a differently-named pair
-(`DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN`) as the dedicated, push-only
-token to be provisioned *for this fork specifically*, precisely to avoid
-reusing whatever `devportal-platform` uses. If `DOCKER_USERNAME` /
-`DOCKER_PASSWORD` turns out to be that same production credential, its
-current org-wide visibility already extends it to this public fork ahead
-of M1, which is the exact blast-radius scenario the M0 prerequisite was
-written to prevent. Needs verification by someone with `devportal-platform`
-access and org-secret visibility settings (this session's token lacks
-`admin:org`).
+full history.

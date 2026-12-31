@@ -7,8 +7,8 @@ This repository is the VeeCode DevPortal image, a fork of
 Read [docs/upstream-drift.md](docs/upstream-drift.md) before changing any file
 that also exists upstream, and add a row to its table in the same change. A
 change that is not in that table can disappear in the next upstream merge.
-Mission context and platform vocabulary live in
-[devportal-planning](https://github.com/veecode-platform/devportal-planning).
+Mission context and platform vocabulary live in the private planning
+repository.
 
 ## What is ours
 
