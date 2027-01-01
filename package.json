@@ -89,7 +89,10 @@
     "undici@npm:^7.24.5": "7.30.2",
     "@backstage/core-components@npm:^0.18.13": "patch:@backstage/core-components@npm%3A0.18.13#~/.yarn/patches/@backstage-core-components-npm-0.18.13-4947d892c0.patch",
     "@backstage/core-components@npm:^0.18.14": "patch:@backstage/core-components@npm%3A0.18.13#~/.yarn/patches/@backstage-core-components-npm-0.18.13-4947d892c0.patch",
-    "@backstage/frontend-app-api@npm:^0.16.7": "patch:@backstage/frontend-app-api@npm%3A0.16.7#~/.yarn/patches/@backstage-frontend-app-api-npm-0.16.7-bec820714f.patch"
+    "@backstage/frontend-app-api@npm:^0.16.7": "patch:@backstage/frontend-app-api@npm%3A0.16.7#~/.yarn/patches/@backstage-frontend-app-api-npm-0.16.7-bec820714f.patch",
+    "@material-ui/styles@npm:^4.11.0": "patch:@material-ui/styles@npm%3A4.11.5#~/.yarn/patches/@material-ui-styles-npm-4.11.5-sheet-index.patch",
+    "@material-ui/styles@npm:^4.11.4": "patch:@material-ui/styles@npm%3A4.11.5#~/.yarn/patches/@material-ui-styles-npm-4.11.5-sheet-index.patch",
+    "@material-ui/styles@npm:^4.11.5": "patch:@material-ui/styles@npm%3A4.11.5#~/.yarn/patches/@material-ui-styles-npm-4.11.5-sheet-index.patch"
   },
   "jest": {
     "testTimeout": 20000

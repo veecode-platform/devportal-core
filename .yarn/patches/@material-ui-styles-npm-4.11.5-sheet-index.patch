@@ -1,0 +1,149 @@
+diff --git a/es/makeStyles/indexCounter.js b/es/makeStyles/indexCounter.js
+index cc4db93..d84b55e 100644
+--- a/es/makeStyles/indexCounter.js
++++ b/es/makeStyles/indexCounter.js
+@@ -18,4 +18,21 @@ export function increment() {
+   }
+ 
+   return indexCounter;
+-}
+\ No newline at end of file
++}
++
++// Federated plugins bundle their own copies of Material UI components. A copy
++// has the same global class names as the host component, so a later sheet would
++// override makeStyles rules already on the page, such as those of the sidebar.
++// Copies therefore share the position of the first sheet with that name.
++const indexByName = {};
++export function indexFor(name) {
++  if (!name || name.indexOf('Mui') !== 0) {
++    return increment();
++  }
++
++  if (indexByName[name] === undefined) {
++    indexByName[name] = increment();
++  }
++
++  return indexByName[name];
++}
+diff --git a/es/makeStyles/makeStyles.js b/es/makeStyles/makeStyles.js
+index e77327d..6ede7b3 100644
+--- a/es/makeStyles/makeStyles.js
++++ b/es/makeStyles/makeStyles.js
+@@ -6,7 +6,7 @@ import mergeClasses from '../mergeClasses';
+ import multiKeyStore from './multiKeyStore';
+ import useTheme from '../useTheme';
+ import { StylesContext } from '../StylesProvider';
+-import { increment } from './indexCounter';
++import { indexFor } from './indexCounter';
+ import getStylesCreator from '../getStylesCreator';
+ import noopTheme from '../getStylesCreator/noopTheme';
+ 
+@@ -208,7 +208,7 @@ export default function makeStyles(stylesOrCreator, options = {}) {
+   const stylesCreator = getStylesCreator(stylesOrCreator);
+   const classNamePrefix = name || classNamePrefixOption || 'makeStyles';
+   stylesCreator.options = {
+-    index: increment(),
++    index: indexFor(name),
+     name,
+     meta: classNamePrefix,
+     classNamePrefix
+diff --git a/esm/makeStyles/indexCounter.js b/esm/makeStyles/indexCounter.js
+index ee2a8f6..946ebc5 100644
+--- a/esm/makeStyles/indexCounter.js
++++ b/esm/makeStyles/indexCounter.js
+@@ -18,4 +18,21 @@ export function increment() {
+   }
+ 
+   return indexCounter;
+-}
+\ No newline at end of file
++}
++
++// Federated plugins bundle their own copies of Material UI components. A copy
++// has the same global class names as the host component, so a later sheet would
++// override makeStyles rules already on the page, such as those of the sidebar.
++// Copies therefore share the position of the first sheet with that name.
++var indexByName = {};
++export function indexFor(name) {
++  if (!name || name.indexOf('Mui') !== 0) {
++    return increment();
++  }
++
++  if (indexByName[name] === undefined) {
++    indexByName[name] = increment();
++  }
++
++  return indexByName[name];
++}
+diff --git a/esm/makeStyles/makeStyles.js b/esm/makeStyles/makeStyles.js
+index 8cdcb34..0ced215 100644
+--- a/esm/makeStyles/makeStyles.js
++++ b/esm/makeStyles/makeStyles.js
+@@ -6,7 +6,7 @@ import mergeClasses from '../mergeClasses';
+ import multiKeyStore from './multiKeyStore';
+ import useTheme from '../useTheme';
+ import { StylesContext } from '../StylesProvider';
+-import { increment } from './indexCounter';
++import { indexFor } from './indexCounter';
+ import getStylesCreator from '../getStylesCreator';
+ import noopTheme from '../getStylesCreator/noopTheme';
+ 
+@@ -211,7 +211,7 @@ export default function makeStyles(stylesOrCreator) {
+   var stylesCreator = getStylesCreator(stylesOrCreator);
+   var classNamePrefix = name || classNamePrefixOption || 'makeStyles';
+   stylesCreator.options = {
+-    index: increment(),
++    index: indexFor(name),
+     name: name,
+     meta: classNamePrefix,
+     classNamePrefix: classNamePrefix
+diff --git a/makeStyles/indexCounter.js b/makeStyles/indexCounter.js
+index 6416a86..74ee883 100644
+--- a/makeStyles/indexCounter.js
++++ b/makeStyles/indexCounter.js
+@@ -4,6 +4,7 @@ Object.defineProperty(exports, "__esModule", {
+   value: true
+ });
+ exports.increment = increment;
++exports.indexFor = indexFor;
+ 
+ /* eslint-disable import/prefer-default-export */
+ // Global index counter to preserve source order.
+@@ -26,4 +27,21 @@ function increment() {
+   }
+ 
+   return indexCounter;
+-}
+\ No newline at end of file
++}
++
++// Federated plugins bundle their own copies of Material UI components. A copy
++// has the same global class names as the host component, so a later sheet would
++// override makeStyles rules already on the page, such as those of the sidebar.
++// Copies therefore share the position of the first sheet with that name.
++var indexByName = {};
++function indexFor(name) {
++  if (!name || name.indexOf('Mui') !== 0) {
++    return increment();
++  }
++
++  if (indexByName[name] === undefined) {
++    indexByName[name] = increment();
++  }
++
++  return indexByName[name];
++}
+diff --git a/makeStyles/makeStyles.js b/makeStyles/makeStyles.js
+index 5f46314..54087b0 100644
+--- a/makeStyles/makeStyles.js
++++ b/makeStyles/makeStyles.js
+@@ -232,7 +232,7 @@ function makeStyles(stylesOrCreator) {
+   var stylesCreator = (0, _getStylesCreator.default)(stylesOrCreator);
+   var classNamePrefix = name || classNamePrefixOption || 'makeStyles';
+   stylesCreator.options = {
+-    index: (0, _indexCounter.increment)(),
++    index: (0, _indexCounter.indexFor)(name),
+     name: name,
+     meta: classNamePrefix,
+     classNamePrefix: classNamePrefix
