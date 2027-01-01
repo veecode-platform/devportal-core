@@ -509,9 +509,9 @@ RUN DEVPORTAL_VERSION="$DEVPORTAL_VERSION" node -e ' \
 # build has no network: hermeto fetches the archive from veecode/artifacts.lock.yaml. The build outside
 # hermeto downloads it. Both check the sum here, and the build fails if the version is not the expected one.
 # The minimal base has no gzip, so node opens the archive.
-ARG DECK_VERSION=1.71.0
-ARG DECK_SHA256_AMD64=05a08461de2e50c26f6ec3db729ecaff31556eb7d4eeb5cffa3c2212fe200b48
-ARG DECK_SHA256_ARM64=8c9f686aa7539a857e412cefbaecb94b5f09f2fc55c981a1196c6414ca7562f4
+ARG DECK_VERSION=1.72.0
+ARG DECK_SHA256_AMD64=04a311e165ff2be698c23bf6215aa869da5a2107f351982081623069ed76b21f
+ARG DECK_SHA256_ARM64=011b8aaabfe22d335d698a73c0c401f222b68f738ff19a0cd16a7365965c7281
 USER 0
 RUN set -e; \
   case "$(uname -m)" in \
